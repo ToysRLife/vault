@@ -116,6 +116,7 @@ const appData = {
   nw_snapshots: [],
   income_received: [],   // money that actually came in (logged from Simple mode or the Income tab)
   activity_log: [],      // Simple mode's "What happened lately" list (kept in the browser, not exported)
+  gold_rate: {},         // today's gold price + your own rate / import duty (js/gold.js)
   assumptions: {
     return_pct: 8,
     inflation_pct: 6,
@@ -837,6 +838,7 @@ function renderDashboard() {
 
 /* -------------------- Investments tab -------------------- */
 function renderInvestments() {
+  if (typeof applyGoldRate === "function") { try { applyGoldRate(); } catch (e) { console.warn("gold:", e); } }
   const inv = totalInvestments();
   $("#inv-total-invested").textContent = fmtINR(inv.invested);
   $("#inv-total-current").textContent = fmtINR(inv.current);
@@ -875,6 +877,7 @@ function renderInvestments() {
     { key: "expiry", label: "Expiry" },
     { key: "notes", label: "Notes" }
   ], "investments");
+  if (typeof renderGoldCard === "function") renderGoldCard();
 }
 
 /* -------------------- Loans tab -------------------- */
@@ -2701,6 +2704,8 @@ function ensureSavingsSegment() {
 }
 
 function syncInvestmentBalancesFromHoldings(persist = true) {
+  // Gold with grams in its notes is valued at today's rate first (js/gold.js)
+  if (typeof applyGoldRate === "function") { try { applyGoldRate(); } catch (e) { console.warn("gold:", e); } }
   let updated = 0;
   if (ensureSavingsSegment()) updated++;
   const segments = appData.projection_segments || [];

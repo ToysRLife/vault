@@ -71,6 +71,11 @@
     return total === null ? null : Math.round(total);
   }
 
+  const WEIGHTS = /(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|g|gm|gms|grams?|gr|grm|grms|tolas?|units?)\b/g;
+  const stripWeights = (t) => t.replace(WEIGHTS, " ");
+  const gtxt = (g) => (+Number(g).toFixed(3)).toLocaleString("en-IN") + " g";
+  const GOLD = () => window.VaultGold || null;
+
   /* ---------------- words the rules look for ---------------- */
   const QUESTION = /\?\s*$|^(how|what|show|tell me|do i|am i|did i|can i|could i|which|when|where)\b/;
   const SPEND = /\b(spent|spend|paid|pay|bought|buy|gave|give|bill|cost|expense|purchased|ordered)\b/;
@@ -174,14 +179,31 @@
   // Returns a plan: confirm (check card), ask (one question), answer, or info.
   function understand(raw) {
     const t = raw.toLowerCase().replace(/\s+/g, " ").trim();
-    const amt = parseAmount(t);
+    // Weights and gold purity ("10 g", "22K") are not money
+    let tMoney = stripWeights(t).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
+    if (/\b(gold|sgb|jewell?ery)\b/.test(t) && (/\b(rate|price)\b/.test(t) || tMoney !== t)) tMoney = tMoney.replace(/\b(14|18|22|24)\s*k\b/g, " ");
+    const amt = parseAmount(tMoney);
     const when = dayFrom(t);
 
     if (QUESTION.test(t)) return answer(t, amt);
 
+    // Gold rate: "gold rate is 12,500 per gram", "use online gold rate"
+    if (GOLD() && /\bgold\b/.test(t) && /\b(rate|price)\b/.test(t)) {
+      if (/\b(live|online|internet|market|today's price)\b/.test(t) && /\b(use|switch|go back)\b/.test(t)) return liveGoldPlan();
+      if (amt) return goldRatePlan(t, amt);
+      return answer(t, null);
+    }
+
     if (/\bloans?\b/.test(t) && !/\bemi\b/.test(t)) {
       if (!amt) return info("How much is the loan?", "Try: “Home loan left is 18 lakh”.");
       return loanPlan(t, amt);
+    }
+
+    // Gold by weight: "my gold jewellery is 55 grams", "bought 10 g gold for 75,000"
+    const goldWords = /\b(gold|sgb|sovereign|jewell?ery|ornaments?|necklace|chains?|bangles?|rings?|earrings?)\b/;
+    if (GOLD()) {
+      const w = GOLD().gramsIn(t, /\b(sgb|sovereign|bonds?)\b/.test(t));
+      if (w.count && w.grams > 0 && (goldWords.test(t) || goldHoldings().some((h) => nameHit(h.entity, t)))) return goldWeightPlan(t, w.grams, amt, when);
     }
 
     if (PLAN.test(t) && amt) {
@@ -315,6 +337,7 @@
     return newHolding(hs.kind || { label: "Investment", cat: "Equity" }, t, amt);
   }
   function addToHolding(h, t, amt, when) {
+    if (GOLD() && GOLD().parseGold(h)) return info("Your gold is counted in grams", "Tell me the grams too, like “bought 10 g gold for 75,000”.");
     const src = fromSavings(t, amt, -1);
     const b = lakhToRs(h.current_value_lakh);
     const rows = [["Into", h.entity], ["Value", arrow(b, b + amt)], ["When", whenLabel(when)]];
@@ -345,6 +368,8 @@
     });
   }
   function setHolding(h, amt) {
+    const gp = GOLD() && GOLD().rate24() && GOLD().parseGold(h);
+    if (gp) return info(h.entity + " is valued by weight", "It's " + gtxt(gp.grams) + " × today's gold rate, so its value updates by itself. To change it, tell me the grams, like “" + h.entity + " is 55 grams”.");
     const b = lakhToRs(h.current_value_lakh);
     return confirmPlan({
       look: "update", label: "Update " + h.entity, big: money(amt),
@@ -433,6 +458,127 @@
     });
   }
 
+  /* ---------------- gold ---------------- */
+  const goldHoldings = () => (GOLD() ? investments().filter((h) => GOLD().isGoldHolding(h)) : []);
+  const isBondText = (x) => /\b(sgb|sovereign|bonds?)\b/i.test(String(x || ""));
+  function goldWorth(rate24) {
+    return goldHoldings().reduce((sum, h) => {
+      const p = GOLD().parseGold(h);
+      return sum + (p ? p.grams * rate24 * p.karat / 24 : lakhToRs(h.current_value_lakh));
+    }, 0);
+  }
+  function goldRatePlan(t, amt) {
+    let rate = amt, per10 = /\b10\s*(g|gm|gms|grams?)\b/.test(t);
+    if (per10) rate = amt / 10;
+    const k = t.match(/\b(22|18|14)\s*(k|kt|karat|carat|ct)\b/);
+    const karat = k ? Number(k[1]) : 24;
+    let r24 = Math.round(rate * 24 / karat);
+    let guessed = false;
+    if (!per10 && r24 > 60000) { r24 = Math.round(r24 / 10); guessed = true; }
+    if (!(r24 >= 1000 && r24 <= 200000)) return info("That rate doesn't look right.", "Say the price for 1 gram of 24K gold, like “gold rate is 12,500 per gram”.");
+    const before = GOLD().rate24();
+    const s = GOLD().summary();
+    const rows = [["Gold rate (24K)", exact(r24) + " a gram"], ["22K", exact(r24 * 22 / 24) + " a gram"]];
+    if (before) rows.push(["Before", exact(before) + " a gram (24K)"]);
+    if (s.grams) rows.push(["Your gold", gtxt(s.grams) + " → worth " + money(goldWorth(r24))]);
+    return confirmPlan({
+      look: "update", label: "Use your gold rate", big: exact(r24) + " a gram", rows,
+      note: (guessed ? "That looked like the price for 10 grams, so I divided it by 10. " : "") + "I'll use this instead of the online price until you say “use online gold rate”.",
+      title: "Gold rate set to " + exact(r24) + " a gram", amount: r24,
+      apply: () => { GOLD().setManual(r24); }
+    });
+  }
+  function liveGoldPlan() {
+    return confirmPlan({
+      look: "update", label: "Use the online gold price", big: "Online price",
+      rows: [["Now", GOLD().summary().manual ? "your rate " + exact(GOLD().rate24()) + " a gram" : "already the online price"], ["Next", "today's price + import duty"]],
+      title: "Using the online gold price", amount: 0,
+      apply: () => { GOLD().useLive(); setTimeout(() => { GOLD().refresh(false).finally(() => GOLD().afterRateChange()); }, 0); }
+    });
+  }
+  function goldWeightPlan(t, grams, amt, when) {
+    const adding = /\b(bought|buy|added|add|got|purchased|gifted|received)\b/.test(t);
+    const all = goldHoldings();
+    let list = all.filter((h) => nameHit(h.entity, t));
+    if (!list.length && isBondText(t)) list = all.filter((h) => isBondText(h.entity));
+    else if (!list.length && /\b(jewell?ery|ornaments?|necklace|chains?|bangles?|rings?|earrings?)\b/.test(t)) list = all.filter((h) => !isBondText(h.entity));
+    if (!list.length) list = all;
+    const kindLabel = isBondText(t) ? "Sovereign Gold Bond" : /\bcoins?\b/.test(t) ? "Gold coin" : "Gold Jewellery";
+    const fresh = () => newGoldHolding(kindLabel, t, grams, amt);
+    const go = (h) => (adding ? addGoldGrams(h, t, grams, amt, when) : setGoldGrams(h, grams));
+    if (!list.length) return fresh();
+    if (list.length > 1) return ask(adding ? "Which gold did you add to?" : "Which gold is " + gtxt(grams) + "?",
+      list.map((h) => ({ label: h.entity, plan: () => go(h) })).concat(adding ? [{ label: "A new " + kindLabel, plan: fresh }] : []));
+    return go(list[0]);
+  }
+  // Put a new total weight into the note: replace its one weight, or add one
+  function notesWithGrams(h, grams) {
+    const unit = isBondText(h.entity) ? " units" : " g";
+    const notes = String(h.notes || "");
+    const inNotes = GOLD().gramsIn(notes, true).count;
+    const inName = GOLD().gramsIn(h.entity, true).count;
+    if (inName || inNotes > 1) return null;
+    const total = (+Number(grams).toFixed(3)) + unit;
+    if (inNotes === 1) return notes.replace(new RegExp(WEIGHTS.source), total);
+    return (notes.trim() ? notes.trim() + " · " : "") + total;
+  }
+  function setGoldGrams(h, grams) {
+    const p = GOLD().parseGold(h);
+    const notes = notesWithGrams(h, grams);
+    if (notes === null) return info("Please change this one in the Investments tab.", h.entity + " lists its grams in more than one place, so I can't safely change the note.");
+    const karat = p ? p.karat : (isBondText(h.entity) ? 24 : 22);
+    const r = GOLD().rateFor(karat);
+    const rows = [["Holding", h.entity], ["Before", p ? gtxt(p.grams) : "No grams yet"], ["Now", gtxt(grams)]];
+    rows.push(["Worth", r ? money(grams * r) + " at " + exact(r) + "/g (" + karat + "K)" : "Updates when there's a gold rate"]);
+    return confirmPlan({
+      look: "update", label: "Update " + h.entity, big: gtxt(grams), rows,
+      note: "Its value will follow today's gold rate from now on.",
+      title: h.entity + " is " + gtxt(grams), amount: r ? grams * r : 0,
+      apply: () => { h.notes = notes; }
+    });
+  }
+  function addGoldGrams(h, t, grams, amt, when) {
+    const p = GOLD().parseGold(h);
+    if (!p && lakhToRs(h.current_value_lakh) > 0) return info("First tell me how much " + h.entity + " weighs in total.", "Say it like “" + h.entity + " is 50 grams”, then add the new gold.");
+    const total = (p ? p.grams : 0) + grams;
+    const notes = notesWithGrams(h, total);
+    if (notes === null) return info("Please add this in the Investments tab.", h.entity + " lists its grams in more than one place, so I can't safely change the note.");
+    const karat = p ? p.karat : (isBondText(h.entity) ? 24 : 22);
+    const r = GOLD().rateFor(karat);
+    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const rows = [["Into", h.entity], ["Grams", (p ? gtxt(p.grams) : "0 g") + " → " + gtxt(total)]];
+    if (r) rows.push(["Worth", money(total * r)]);
+    if (amt) rows.push(["You paid", money(amt)]);
+    if (src.label) rows.push(["Paid from", src.label]);
+    rows.push(["When", whenLabel(when)]);
+    return confirmPlan({
+      look: "invest", label: "Gold added", big: "+ " + gtxt(grams), rows,
+      title: "Added " + gtxt(grams) + " to " + h.entity, amount: amt || (r ? grams * r : 0),
+      apply: () => {
+        h.notes = notes;
+        if (amt) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt); moveSavings(src.sv, -amt); }
+      }
+    });
+  }
+  function newGoldHolding(label, t, grams, amt) {
+    const bond = /Bond/.test(label);
+    const karat = bond || /coin/i.test(label) ? 24 : 22;
+    const r = GOLD().rateFor(karat);
+    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const value = r ? grams * r : (amt || 0);
+    const rows = [["New gold", label], ["Weight", gtxt(grams) + " · " + karat + "K"], ["Worth", value ? money(value) : "Updates when there's a gold rate"]];
+    if (src.label) rows.push(["Paid from", src.label]);
+    return confirmPlan({
+      look: "invest", label: "New gold", big: gtxt(grams), rows, title: "Added " + gtxt(grams) + " " + label.toLowerCase(), amount: value,
+      apply: () => {
+        investments().push({ id: nextId(investments()), entity: label, term: "Long Term", category: "Gold", expiry: "",
+          invested_lakh: amt ? rsToLakh(amt) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
+          owner: "", client_id: "", policy_number: "", due_date: "", notes: (+grams.toFixed(3)) + (bond ? " units" : " g") + (bond ? "" : " " + karat + "K") });
+        moveSavings(src.sv, -(amt || 0));
+      }
+    });
+  }
+
   /* ---------------- answering questions ---------------- */
   function monthTx(month) { return (appData.transactions || []).filter((x) => ym(x.date) === month); }
   const spentOf = (list) => list.reduce((s, x) => s + Math.max(0, Number(x.amount) || 0), 0);
@@ -443,6 +589,17 @@
       if (!savingsHoldings().length) return info("I don't know your bank balance yet.", "Tell me first: “My savings is 1.5 lakh”.");
       return { kind: "answer", text: amt <= savings ? "Yes. Your bank savings are " + money(savings) + "." : "Not from savings alone. Your bank savings are " + money(savings) + ".",
         sub: amt <= savings ? "After spending " + money(amt) + " you'd have " + money(savings - amt) + " left." : "You'd be short by " + money(amt - savings) + ".", bars: [] };
+    }
+    if (GOLD() && /\bgold\b/.test(t)) {
+      const s = GOLD().summary();
+      if (/\b(rate|price)\b/.test(t) || !s.rows.length) {
+        if (!s.rate24) return info("I don't have today's gold price yet.", "I'll get it when you're online. Or tell me your jeweller's rate: “gold rate is 12,500 per gram”.");
+        return { kind: "answer", text: "Gold is " + exact(s.rate24) + " a gram for 24K and " + exact(s.rate22) + " for 22K.",
+          sub: s.manual ? "This is the rate you gave me." : "International price for " + (s.priceDate || "today") + " plus " + s.duty + "% India import duty.", bars: [] };
+      }
+      return { kind: "answer", text: (s.grams ? "You have " + gtxt(s.grams) + " of gold, worth " : "Your gold is worth ") + money(s.value) + ".",
+        sub: s.rate24 && s.grams ? "At " + exact(s.rate24) + " a gram for 24K and " + exact(s.rate22) + " for 22K." : "",
+        bars: s.rows.map((r) => ({ label: r.h.entity + (r.grams ? " · " + gtxt(r.grams) : ""), value: r.value })) };
     }
     if (/\b(owe|loans?|debt)\b/.test(t)) {
       const loans = (appData.loans || []).filter((l) => Number(l.outstanding) > 0);
@@ -573,7 +730,7 @@
     owe: { sign: "−", cls: "out", pre: "" }
   };
   const MIC_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>';
-  const CHIPS = ["Spent 500 on vegetables", "Salary 1 lakh came", "Put 5k in SIP", "My savings is 1.5 lakh", "Home loan left is 18 lakh", "How much did I spend this month?"];
+  const CHIPS = ["Spent 500 on vegetables", "Salary 1 lakh came", "Put 5k in SIP", "My savings is 1.5 lakh", "Home loan left is 18 lakh", "How much gold do I have?", "How much did I spend this month?"];
 
   function buildShell() {
     root.innerHTML = `
@@ -674,7 +831,9 @@
     const groups = {};
     investments().forEach((h) => {
       const key = isSavingsCategory(h.category) ? "Savings" : (h.category || "Other");
-      (groups[key] = groups[key] || []).push({ name: h.entity || "Unnamed", value: lakhToRs(h.current_value_lakh), say: (h.entity || "") + " is now " });
+      const gp = GOLD() && GOLD().parseGold(h);
+      (groups[key] = groups[key] || []).push({ name: h.entity || "Unnamed", value: lakhToRs(h.current_value_lakh), grams: gp ? gp.grams : 0,
+        say: gp ? (h.entity || "") + " is  grams" : (h.entity || "") + " is now " });
     });
     (appData.real_estate || []).forEach((p) => {
       (groups["Real Estate"] = groups["Real Estate"] || []).push({ name: p.property || "Property", value: Number(p.current_value || 0), say: (p.property || "") + " is worth " });
@@ -691,12 +850,15 @@
       <div class="s-group"><div class="s-group-head c-have"><span>I have</span><span>${esc(money(have))}</span></div>
         ${keys.map((k) => {
           const items = groups[k], total = items.reduce((s, i) => s + i.value, 0);
-          const label = k === "Real Estate" ? "House & land" : (GROUP_NAMES[k] || k);
-          if (items.length === 1) return row(items[0].name === label ? label : label + " · " + items[0].name, money(total), items[0].say);
+          const g = items.reduce((s, i) => s + (i.grams || 0), 0);
+          const label = (k === "Real Estate" ? "House & land" : (GROUP_NAMES[k] || k)) + (g ? " · " + gtxt(g) : "");
+          const nm = (i) => i.name + (i.grams ? " · " + gtxt(i.grams) : "");
+          if (items.length === 1) return row(items[0].name === label ? label : (g ? label.replace(" · " + gtxt(g), "") : label) + " · " + nm(items[0]), money(total), items[0].say);
           return `<details class="s-details"><summary><span>${esc(label)} <span class="s-count">${items.length}</span></span><strong>${esc(money(total))}</strong></summary>
-            ${items.map((i) => row(i.name, money(i.value), i.say)).join("")}</details>`;
+            ${items.map((i) => row(nm(i), money(i.value), i.say)).join("")}</details>`;
         }).join("")}
       </div>
+      ${goldRateNote()}
       <div class="s-group"><div class="s-group-head c-owe"><span>I owe</span><span>${esc(money(owe))}</span></div>
         ${loans.length ? loans.map((l) => row(loanName(l), money(l.outstanding), loanName(l) + " left is ")).join("") : '<div class="s-muted">No loans.</div>'}
       </div>
@@ -707,6 +869,12 @@
       </div>`;
   }
 
+  function goldRateNote() {
+    if (!GOLD() || !goldHoldings().length) return "";
+    const s = GOLD().summary();
+    if (!s.rate24) return '<p class="s-muted s-gold-note">No gold price yet. Gold values are as typed until I can get today\'s rate.</p>';
+    return `<p class="s-muted s-gold-note">Gold rate ${esc(exact(s.rate24))}/g (24K) · ${esc(exact(s.rate22))}/g (22K)${s.manual ? " · your rate" : " · today's price + " + esc(String(s.duty)) + "% duty"}</p>`;
+  }
   function showPlan(plan) { S.plan = plan; renderSheet(); }
   function renderSheet() {
     const wrap = root.querySelector("#s-sheet");
@@ -823,6 +991,7 @@
     document.body.classList.remove("drawer-open");
     root.hidden = false;
     S.view = "home"; S.plan = null;
+    try { if (typeof applyGoldRate === "function") applyGoldRate(); } catch (e) { console.warn(e); }
     renderMain(); renderSheet(); renderListening();
     setMode("simple");
     window.scrollTo(0, 0);
@@ -851,6 +1020,7 @@
   }
 
   // Exposed for tests and for the detailed app
-  window.VaultSimple = { understand, parseAmount, enter: enterSimple, exit: exitSimple, handle, commit, undo, state: S };
+  window.VaultSimple = { understand, parseAmount, enter: enterSimple, exit: exitSimple, handle, commit, undo, state: S,
+    refresh: () => { if (root && root.firstChild && document.body.classList.contains("simple-mode")) renderMain(); } };
   document.addEventListener("DOMContentLoaded", init);
 })();
