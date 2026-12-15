@@ -16,3 +16,4 @@ id,name,type,monthly_amount,annual_amount,yoy_growth_pct,return_pct,start_year,e
 15,Travel & Discretionary,expense,0,100000,7,0,2026,2080,0,Annual lumpy travel + shopping
 16,Insurance Premiums,expense,0,60000,5,0,2026,2080,0,Term + Car + Life Insurance etc
 17,Pension Annuity,investment,0,0,0,6,2049,2090,0,Mandatory 40% of NPS at age 60 (low return low vol)
+18,Savings Account,investment,0,0,0,3,2026,2046,150000,Bank savings balance - synced from Investments tab

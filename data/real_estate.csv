@@ -1,4 +1,4 @@
-id,property,address,owner,purchase_year,acquired_cost,current_value,outstanding_loan,monthly_rent,notes
-1,Primary Residence,,,2020,3000000,3500000,2000000,0,Sample - with home loan
-2,Investment Apartment,,,2022,2500000,2800000,0,15000,Sample - rented out
-3,Plot,,,2023,1000000,1200000,0,0,Sample - land
+id,property,address,owner,purchase_year,acquired_cost,current_value,outstanding_loan,monthly_rent,annual_contribution,notes
+1,Primary Residence,,,2020,3000000,3500000,2000000,0,250000,Sample - with home loan
+2,Investment Apartment,,,2022,2500000,2800000,0,15000,0,Sample - rented out
+3,Plot,,,2023,1000000,1200000,0,0,0,Sample - land
