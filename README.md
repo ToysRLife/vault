@@ -15,6 +15,7 @@ All data lives in your browser's localStorage; CSV import/export keeps your mast
 - **Net Worth Dashboard** with investor-grade KPIs: Liquid Net Worth, Debt-to-Asset Ratio, Months of Runway, Savings Rate, FI (Financial Independence) Coverage
 - **Path to Financial Independence** panel: FI Number (25× annual expense), Years to FI, FI Year + age, gradient progress bar
 - **Liquidity Ladder**: classify investments into Emergency / Short / Medium / Long buckets with rebalancing insights
+- **Gold by weight**: write the grams in a gold holding's notes ("50 g 22K", "12 units" for SGB) and Vault shows total grams and values them at today's gold rate (international price + India import duty, or your jeweller's rate)
 - **Savings accounts**: add bank balances as Investments holdings with Category = Savings (or the **+ Savings Account** button); they get their own Future row at a savings interest rate and count toward liquid net worth
 - **Future Projection** with year-by-year segments (income, investments, expenses) and per-year overrides
 - **Real-return toggle**: switch projection between nominal and today's purchasing power
@@ -119,6 +120,17 @@ Type or tap the mic (voice uses your browser's speech-to-text; English, India) a
 
 If something is missing it asks one question with tap buttons. Nothing is saved until you tap **Yes, save it**, and every save has **Undo**. The rules are plain JavaScript in `js/simple.js` — no AI, no server. In Chrome and Edge, the browser's speech-to-text may send audio to the browser maker's speech service; typing never leaves your device.
 
+## Gold by Weight
+
+For each gold holding (Category = Gold, or a name with Gold/SGB), put the weight in the notes:
+
+- `50 g`, `50 gms`, `25g + 30g` (added up), `2 tola`, `1 kg`; for SGBs `12 units` (1 unit = 1 gram)
+- purity: `22K`, `18 kt` or a hallmark (`916`, `750`, `999`); if missing, ornaments count as 22K and SGB / coins / bars as 24K
+
+Vault then sets the holding's value to **grams × today's rate**. The Investments tab shows a Gold card with total grams, the rate and each holding's value; Simple mode shows grams in "See all" and answers "How much gold do I have?".
+
+**Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
+
 ## Credit Card Statement Parsing
 
 Drop a PDF in the **Statements** tab. The parser auto-detects the bank:
@@ -134,7 +146,7 @@ Transactions are extracted, auto-categorized via merchant rules, and shown for r
 ## Privacy
 
 - All data in your browser's localStorage. Nothing leaves your machine.
-- The only network calls are to CDNs for Chart.js, PapaParse, and pdf.js. To go fully offline, download those files to a local `lib/` folder and update the `<script>` src paths in `index.html`.
+- The only network calls are to CDNs for Chart.js, PapaParse, and pdf.js, plus a daily gold price download (no data sent). To go fully offline, download those files to a local `lib/` folder and update the `<script>` src paths in `index.html`.
 - The seed data shipped in this repo is **sample data only** — replace with your own via the UI or by editing CSVs.
 
 ## Tech Stack
@@ -160,7 +172,7 @@ Transactions are extracted, auto-categorized via merchant rules, and shown for r
 ## Privacy & Security
 
 - All data in your browser's localStorage. Nothing leaves your machine.
-- The only network calls are to public CDNs for Chart.js, PapaParse, and pdf.js. To go fully offline, download those files into a local `lib/` folder and update the `<script>` src paths in `index.html`.
+- The only network calls are to public CDNs for Chart.js, PapaParse, and pdf.js, plus the daily gold price download (no data sent). To go fully offline, download those files into a local `lib/` folder and update the `<script>` src paths in `index.html`.
 - This repo contains **only sample data**. Your real numbers stay in your browser.
 
 ## License
