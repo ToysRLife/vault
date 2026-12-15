@@ -10,6 +10,8 @@ All data lives in your browser's localStorage; CSV import/export keeps your mast
 
 ## Highlights
 
+- **Simple mode** — one screen and one box: type or say what happened in plain English ("spent 500 on vegetables", "home loan left is 18 lakh") and Vault shows a check card before saving. Rule-based and fully in your browser; switch back to the detailed app anytime
+
 - **Net Worth Dashboard** with investor-grade KPIs: Liquid Net Worth, Debt-to-Asset Ratio, Months of Runway, Savings Rate, FI (Financial Independence) Coverage
 - **Path to Financial Independence** panel: FI Number (25× annual expense), Years to FI, FI Year + age, gradient progress bar
 - **Liquidity Ladder**: classify investments into Emergency / Short / Medium / Long buckets with rebalancing insights
@@ -98,6 +100,24 @@ vault/
 - **Equity → Debt rebalance year**: at the chosen year, all Equity moves to FD (kills sequence-of-returns risk post-retirement).
 - **PF/NPS unlock year** (default age 60): regulatory 60/40 split — 60% to FD, 40% to a Pension Annuity segment.
 - Both apply in deterministic projection and Monte Carlo.
+
+## Simple Mode
+
+Click **Switch to Simple mode** (sidebar) or **Simple mode** (phone top bar). You can also open `index.html?simple`. Vault remembers the mode you used last.
+
+Type or tap the mic (voice uses your browser's speech-to-text; English, India) and say things like:
+
+| You say | What Vault does |
+|---|---|
+| "Spent 500 on vegetables" · "Paid 1200 for petrol by card" | Adds a transaction (Grocery › Vegetables, Fuel › Petrol…); money paid from the bank comes off your Savings balance |
+| "Salary 1.25 lakh came" · "Got 5k bonus" | Logs it under **Money Received** (Income tab) and adds it to Savings |
+| "Put 10k in SIP" · "Bought gold for 50k" | Adds to that holding and takes it out of Savings |
+| "My savings is 1.5 lakh" · "Gold is now 6.5 lakh" · "House is worth 40 lakh" | Updates that balance (creates a Savings account if you have none) |
+| "Home loan left is 18 lakh" · "Took a car loan of 5 lakh" | Updates or adds the loan |
+| "My PF is 12,500 a month" · "Salary is 1 lakh per month" | Updates the Annual Contribution / monthly income used by the Future tab |
+| "How much did I spend on food this month?" · "How much do I owe?" · "Can I buy a 50k phone?" | Answers from your data |
+
+If something is missing it asks one question with tap buttons. Nothing is saved until you tap **Yes, save it**, and every save has **Undo**. The rules are plain JavaScript in `js/simple.js` — no AI, no server. In Chrome and Edge, the browser's speech-to-text may send audio to the browser maker's speech service; typing never leaves your device.
 
 ## Credit Card Statement Parsing
 

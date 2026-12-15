@@ -16,6 +16,9 @@ window.EMBEDDED_SEED = {
 10,ULIP,Mid Term,Equity,2029,1,1.2,0.1,0,,,,,Sample
 11,Savings Account,Short Term,Savings,,1.5,1.5,0,0,,,,,Sample - bank savings balance
 `,
+  income_received: `id,date,source,amount,account,notes
+1,2026-12-01,Salary,125000,Savings Account,Sample
+`,
   loans: `id,category,outstanding,end_year,emi,notes
 1,Home,2000000,2040,20000,Sample home loan
 2,Personal,500000,2032,8000,Sample personal loan

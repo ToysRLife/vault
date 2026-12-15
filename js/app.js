@@ -25,7 +25,8 @@ const SEED_FILES = {
   projection_segment_yearly: "data/projection_segment_yearly.csv",
   actual_overrides: "data/actual_overrides.csv",
   taxonomy: "data/taxonomy.csv",
-  goals: "data/goals.csv"
+  goals: "data/goals.csv",
+  income_received: "data/income_received.csv"
 };
 
 const COLORS = [
@@ -113,6 +114,8 @@ const appData = {
   taxonomy: [],
   goals: [],
   nw_snapshots: [],
+  income_received: [],   // money that actually came in (logged from Simple mode or the Income tab)
+  activity_log: [],      // Simple mode's "What happened lately" list (kept in the browser, not exported)
   assumptions: {
     return_pct: 8,
     inflation_pct: 6,
@@ -313,7 +316,8 @@ const CSV_SCHEMAS = {
   actual_overrides: ["id","period","category","amount","notes"],
   taxonomy: ["id","type","name","parent","notes"],
   goals: ["id","name","target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct","priority","linked_segment","notes"],
-  nw_snapshots: ["id","date","net_worth","total_assets","total_liabilities","notes"]
+  nw_snapshots: ["id","date","net_worth","total_assets","total_liabilities","notes"],
+  income_received: ["id","date","source","amount","account","notes"]
 };
 
 function exportTable(name) {
@@ -348,7 +352,8 @@ function coerceNumeric(name, rows) {
     projection_segment_yearly: ["segment_id","year","annual_amount","return_pct"],
     actual_overrides: ["amount"],
     goals: ["target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct"],
-    nw_snapshots: ["net_worth","total_assets","total_liabilities"]
+    nw_snapshots: ["net_worth","total_assets","total_liabilities"],
+    income_received: ["amount"]
   }[name] || [];
   rows.forEach(r => {
     numFields.forEach(f => {
@@ -653,7 +658,7 @@ function autoSyncSegmentBalances() {
 }
 
 function isAppDataEmpty() {
-  const arrays = ["investments", "loans", "real_estate", "transactions", "planned_budget", "projection_segments", "goals"];
+  const arrays = ["investments", "loans", "real_estate", "transactions", "planned_budget", "projection_segments", "goals", "income_received"];
   return arrays.every(k => !appData[k] || appData[k].length === 0);
 }
 
@@ -1460,6 +1465,15 @@ function renderIncome() {
   const summaryEl = $("#income-summary");
   if (!listEl || !summaryEl) return;
   renderCashFlowList("income", listEl, summaryEl, { itemsLabel: "Income Sources" });
+  // Money that actually came in (logged in Simple mode or with "+ Log Money Received")
+  const received = (appData.income_received || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  renderTable("tbl-income-received", received, [
+    { key: "date", label: "Date" },
+    { key: "source", label: "What" },
+    { key: "amount", label: "Amount", num: true, fmt: fmtINR },
+    { key: "account", label: "Into" },
+    { key: "notes", label: "Notes" }
+  ], "income_received");
 }
 
 // User's preferred expense category order
@@ -3731,6 +3745,7 @@ function wireUI() {
   // Legacy alias if present anywhere:
   wireSafe("#btn-export-all-2", () => Object.keys(CSV_SCHEMAS).forEach(name => exportTable(name)));
   wireSafe("#btn-load-seed", loadSeed);
+  wireSafe("#btn-add-income-received", () => openEditModal("income_received", null, { date: new Date().toISOString().slice(0, 10), source: "Salary" }));
   // Welcome-card actions
   wireSafe("#btn-welcome-seed", () => { loadSeed(); });
   wireSafe("#btn-welcome-import", () => {

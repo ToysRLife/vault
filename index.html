@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/simple.css">
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -23,6 +24,8 @@
         <div class="brand-tag">Wealth OS</div>
       </div>
     </div>
+
+    <button type="button" class="simple-mode-btn" id="btn-simple-mode">Switch to Simple mode</button>
 
     <nav class="sidebar-nav">
       <a class="nav-item active" data-tab="dashboard"><span class="nav-icon">⌂</span><span>Dashboard</span></a>
@@ -62,6 +65,7 @@
         <div class="brand-name">Vault</div>
         <div class="brand-tag">Wealth OS</div>
       </div>
+      <button type="button" class="simple-mode-btn mobile" id="btn-simple-mode-mobile">Simple mode</button>
       <button class="theme-toggle" id="theme-toggle-mobile" title="Toggle theme">
         <span class="theme-icon-dark">◐</span>
         <span class="theme-icon-light">◑</span>
@@ -340,12 +344,17 @@
         <div class="view-actions">
           <button class="btn ghost" id="btn-add-income">+ Add Income Source</button>
           <button class="btn ghost" id="btn-load-sample-income">Load Sample</button>
+          <button class="btn ghost" id="btn-add-income-received">+ Log Money Received</button>
         </div>
       </div>
       <div class="summary-row" id="income-summary"></div>
       <div class="card">
         <div class="card-head"><h3>Income Sources</h3><span class="card-sub">Each row supports monthly OR annual entry · auto-syncs both</span></div>
         <div id="income-list"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Money Received</h3><span class="card-sub">Money that actually came in · logged here or by saying “salary came in” in Simple mode</span></div>
+        <div class="table-scroll"><table id="tbl-income-received" class="data-table"></table></div>
       </div>
     </section>
 
@@ -601,6 +610,9 @@
     </main>
   </div>
 
+  <!-- Simple mode: one screen, one talk box (js/simple.js) -->
+  <div id="simple-app" hidden></div>
+
   <!-- Generic Modal -->
   <div id="modal" class="modal hidden">
     <div class="modal-backdrop"></div>
@@ -621,5 +633,6 @@
 
   <script src="js/seed-data.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/simple.js"></script>
 </body>
 </html>
