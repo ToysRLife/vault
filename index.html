@@ -254,6 +254,7 @@
           <p class="page-sub">All holdings across asset classes</p>
         </div>
         <div class="view-actions">
+          <button class="btn ghost" id="btn-add-savings">+ Savings Account</button>
           <button class="btn ghost" id="btn-add-investment">+ Add</button>
           <label class="btn ghost">Import<input type="file" id="import-investments" accept=".csv" hidden></label>
           <button class="btn primary" id="btn-export-investments">Export</button>
@@ -264,13 +265,17 @@
         <div class="summary"><span class="label">Current Value</span><span class="value" id="inv-total-current">—</span></div>
         <div class="summary"><span class="label">Unrealised Gain</span><span class="value" id="inv-unrealised">—</span></div>
         <div class="summary"><span class="label">Realised Profit</span><span class="value" id="inv-realised">—</span></div>
+        <div class="summary"><span class="label">Annual Contributions</span><span class="value" id="inv-annual-contrib">—</span></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>By Asset Class</h3></div>
         <canvas id="chart-inv-category"></canvas>
       </div>
       <div class="card">
-        <div class="card-head"><h3>Holdings</h3></div>
+        <div class="card-head">
+          <h3>Holdings</h3>
+          <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add each year. The Future tab totals both by category.</span>
+        </div>
         <div class="table-scroll"><table id="tbl-investments" class="data-table"></table></div>
       </div>
     </section>
@@ -317,6 +322,7 @@
         <div class="summary"><span class="label">Current Value</span><span class="value" id="re-value">—</span></div>
         <div class="summary"><span class="label">Outstanding Loan</span><span class="value" id="re-loan">—</span></div>
         <div class="summary"><span class="label">Monthly Rent</span><span class="value" id="re-rent">—</span></div>
+        <div class="summary"><span class="label">Annual Contribution</span><span class="value" id="re-annual-contrib">—</span></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Properties</h3></div>
@@ -522,11 +528,11 @@
       <div class="card">
         <div class="card-head">
           <h3>Segments — Income, Investments, Expenses</h3>
-          <span class="card-sub">Income managed in <a href="#" data-jump-tab="income">Income tab</a> · Expenses managed in <a href="#" data-jump-tab="planned-expenses">Planned Expenses tab</a> · Investment balances aggregated from <a href="#" data-jump-tab="investments">Investments</a> + <a href="#" data-jump-tab="real-estate">Real Estate</a></span>
+          <span class="card-sub">Income managed in <a href="#" data-jump-tab="income">Income tab</a> · Expenses managed in <a href="#" data-jump-tab="planned-expenses">Planned Expenses tab</a> · Investment balances &amp; annual contributions come from <a href="#" data-jump-tab="investments">Investments</a> + <a href="#" data-jump-tab="real-estate">Real Estate</a></span>
         </div>
         <div class="row" style="margin-bottom:14px">
-          <button class="btn ghost" id="btn-sync-investments">↻ Sync Investment Balances from Holdings</button>
-          <span class="muted small" style="align-self:center">Recomputes Equity/FD/Gold/Retirement/Real Estate balances by summing the underlying holdings.</span>
+          <button class="btn ghost" id="btn-sync-investments">↻ Sync Investments from Holdings</button>
+          <span class="muted small" style="align-self:center">Recomputes Equity/FD/Gold/Retirement/Savings/Real Estate balances and annual contributions from the underlying holdings. Categories with no holdings behind them are edited right here.</span>
         </div>
         <div id="segments-editor"></div>
       </div>
@@ -543,7 +549,7 @@
         </div>
         <div class="mc-controls">
           <button class="btn primary" id="btn-run-monte-carlo">Run Simulation</button>
-          <span class="muted small">Default volatility: Equity 18% · Gold 15% · FD 2% · Real Estate 8% · Retirement 4% · Business 30%</span>
+          <span class="muted small">Default volatility: Equity 18% · Gold 15% · FD 2% · Savings 0.5% · Real Estate 8% · Retirement 4% · Business 30%</span>
         </div>
         <div class="mc-kpis" id="mc-kpis"></div>
         <div class="mc-chart-wrap"><canvas id="chart-monte-carlo"></canvas></div>

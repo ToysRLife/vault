@@ -13,6 +13,7 @@ All data lives in your browser's localStorage; CSV import/export keeps your mast
 - **Net Worth Dashboard** with investor-grade KPIs: Liquid Net Worth, Debt-to-Asset Ratio, Months of Runway, Savings Rate, FI (Financial Independence) Coverage
 - **Path to Financial Independence** panel: FI Number (25× annual expense), Years to FI, FI Year + age, gradient progress bar
 - **Liquidity Ladder**: classify investments into Emergency / Short / Medium / Long buckets with rebalancing insights
+- **Savings accounts**: add bank balances as Investments holdings with Category = Savings (or the **+ Savings Account** button); they get their own Future row at a savings interest rate and count toward liquid net worth
 - **Future Projection** with year-by-year segments (income, investments, expenses) and per-year overrides
 - **Real-return toggle**: switch projection between nominal and today's purchasing power
 - **Monte Carlo Simulation**: 200 random paths with per-asset-class volatility, success rate, percentile fan chart, automatic diagnostics + fix suggestions
@@ -81,6 +82,8 @@ vault/
 
 ### Projection Engine
 - Each investment segment has its own ROI, volatility, contribution schedule, and current balance.
+- Investment segments are fed by holdings: **Current Balance** = total current value and **Annual Contribution** = total *Annual Contrib* of the Investments-tab holdings in that category (Equity, FD, Gold, Retirement, Savings, Business) or of all Real Estate properties. Until a category has any Annual Contrib entered, its Future row keeps its previously saved plan value (highlighted amber).
+- Investment segments with no holdings behind them (custom categories, Pension Annuity) are edited directly on the Future tab.
 - Net worth = sum of investment balances over time.
 - Income and expenses are tracked separately (income assumed already allocated to investments + expenses).
 - Cash-flow shortfalls (income < expenses + contributions) draw proportionally from balances.

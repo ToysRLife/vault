@@ -204,7 +204,13 @@ function getCards() { return getTaxonomy("card"); }
 
 // Predefined investment dropdown values
 const INVESTMENT_TERMS = ["Short Term", "Mid Term", "Long Term", "Retirement"];
-const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Business", "Real Estate"];
+const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Savings", "Business", "Real Estate"];
+// One-line help shown under specific fields in the Add/Edit modal
+const FIELD_HINTS = {
+  "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab.",
+  "investments.annual_contribution_lakh": "How much you add each year, in lakhs (₹10,000/month = 1.2). The Future tab totals this by category.",
+  "real_estate.annual_contribution": "₹ added to this property's value each year, e.g. home-loan principal repaid. Feeds the Future tab."
+};
 function getInvestmentOwners() {
   const owners = new Set();
   (appData.investments || []).forEach(inv => { if ((inv.owner || "").trim()) owners.add(inv.owner.trim()); });
@@ -295,14 +301,14 @@ function downloadCSV(filename, csvText) {
 }
 
 const CSV_SCHEMAS = {
-  investments: ["id","entity","term","category","expiry","invested_lakh","current_value_lakh","realized_profit_lakh","owner","client_id","policy_number","due_date","notes"],
+  investments: ["id","entity","term","category","expiry","invested_lakh","current_value_lakh","annual_contribution_lakh","realized_profit_lakh","owner","client_id","policy_number","due_date","notes"],
   loans: ["id","category","outstanding","end_year","emi","notes"],
-  real_estate: ["id","property","address","owner","purchase_year","acquired_cost","current_value","outstanding_loan","monthly_rent","notes"],
+  real_estate: ["id","property","address","owner","purchase_year","acquired_cost","current_value","outstanding_loan","monthly_rent","annual_contribution","notes"],
   transactions: ["id","date","merchant","amount","category","subcategory","card","source_statement","notes"],
   planned_budget: ["id","category","subcategory","monthly","annual","payment_mode","notes"],
   future_projections: ["id","year","age","phase","total_assets_lakh","annual_expense_lakh","annual_income_lakh","net_change_lakh","locked","notes"],
   reward_targets: ["id","category","best_card","monthly_spend","reward_rate_pct","annual_reward_target"],
-  projection_segments: ["id","name","type","monthly_amount","annual_amount","yoy_growth_pct","return_pct","start_year","end_year","current_balance","category","notes"],
+  projection_segments: ["id","name","type","monthly_amount","annual_amount","yoy_growth_pct","return_pct","start_year","end_year","current_balance","category","contrib_source","notes"],
   projection_segment_yearly: ["id","segment_id","year","annual_amount","return_pct","notes"],
   actual_overrides: ["id","period","category","amount","notes"],
   taxonomy: ["id","type","name","parent","notes"],
@@ -331,9 +337,9 @@ function importTable(name, file) {
 }
 function coerceNumeric(name, rows) {
   const numFields = {
-    investments: ["invested_lakh","current_value_lakh","realized_profit_lakh"],
+    investments: ["invested_lakh","current_value_lakh","annual_contribution_lakh","realized_profit_lakh"],
     loans: ["outstanding","emi","end_year"],
-    real_estate: ["acquired_cost","current_value","outstanding_loan","monthly_rent","purchase_year"],
+    real_estate: ["acquired_cost","current_value","outstanding_loan","monthly_rent","annual_contribution","purchase_year"],
     transactions: ["amount"],
     planned_budget: ["monthly","annual"],
     future_projections: ["year","age","total_assets_lakh","annual_expense_lakh","annual_income_lakh","net_change_lakh"],
@@ -601,11 +607,12 @@ function makeChart(canvasId, type, data, options = {}) {
 /* -------------------- Calculations -------------------- */
 function totalInvestments() {
   return appData.investments.reduce((acc, r) => {
-    acc.invested += Number(r.invested_lakh || 0) * 100000;
+    acc.invested += investedRupees(r);
     acc.current += Number(r.current_value_lakh || 0) * 100000;
     acc.realized += Number(r.realized_profit_lakh || 0) * 100000;
+    if (hasValue(r.annual_contribution_lakh)) acc.contrib += Number(r.annual_contribution_lakh) * 100000;
     return acc;
-  }, { invested: 0, current: 0, realized: 0 });
+  }, { invested: 0, current: 0, realized: 0, contrib: 0 });
 }
 function totalLoans() {
   const active = appData.loans.filter(l => Number(l.outstanding || 0) > 0);
@@ -830,13 +837,15 @@ function renderInvestments() {
   $("#inv-total-current").textContent = fmtINR(inv.current);
   $("#inv-unrealised").textContent = fmtINR(inv.current - inv.invested);
   $("#inv-realised").textContent = fmtINR(inv.realized);
+  const invContribEl = $("#inv-annual-contrib");
+  if (invContribEl) invContribEl.textContent = fmtINR(inv.contrib);
 
   // Category breakdown bar
   const cats = {};
   appData.investments.forEach(r => {
     const c = r.category || "Other";
     if (!cats[c]) cats[c] = { invested: 0, current: 0 };
-    cats[c].invested += Number(r.invested_lakh || 0) * 100000;
+    cats[c].invested += investedRupees(r);
     cats[c].current += Number(r.current_value_lakh || 0) * 100000;
   });
   const labels = Object.keys(cats);
@@ -856,6 +865,7 @@ function renderInvestments() {
     { key: "owner", label: "Owner" },
     { key: "invested_lakh", label: "Invested (L)", num: true },
     { key: "current_value_lakh", label: "Current (L)", num: true },
+    { key: "annual_contribution_lakh", label: "Annual Contrib (L)", num: true },
     { key: "realized_profit_lakh", label: "Realized (L)", num: true },
     { key: "expiry", label: "Expiry" },
     { key: "notes", label: "Notes" }
@@ -884,6 +894,9 @@ function renderRealEstate() {
   $("#re-value").textContent = fmtINR(re.value);
   $("#re-loan").textContent = fmtINR(re.loan);
   $("#re-rent").textContent = fmtINR(re.rent);
+  const reContribEl = $("#re-annual-contrib");
+  if (reContribEl) reContribEl.textContent = fmtINR(appData.real_estate.reduce((sum, p) =>
+    sum + (hasValue(p.annual_contribution) ? Number(p.annual_contribution) : 0), 0));
   renderTable("tbl-real-estate", appData.real_estate, [
     { key: "property", label: "Property" },
     { key: "address", label: "Address" },
@@ -893,6 +906,7 @@ function renderRealEstate() {
     { key: "current_value", label: "Current Value", num: true, fmt: fmtINR },
     { key: "outstanding_loan", label: "Loan", num: true, fmt: fmtINR },
     { key: "monthly_rent", label: "Rent", num: true, fmt: fmtINR },
+    { key: "annual_contribution", label: "Annual Contrib", num: true, fmt: v => hasValue(v) ? fmtINR(v) : "" },
     { key: "notes", label: "Notes" }
   ], "real_estate");
 }
@@ -2090,10 +2104,26 @@ function renderSegmentsEditor() {
     const isInvest = s.type === "investment";
     const isMaster = /salary/i.test(s.name || "");
     const isExpanded = String(s.id) === String(expandedSegmentId);
-    // Read-only on Future tab — amounts/balances are edited in source tabs
-    const baseCols = isInvest ? `
-      <td><span class="num readonly-cell" title="Edit in Investments / Real Estate tab">${toLakh(s.current_balance)}</span></td>
-      <td><span class="num readonly-cell" title="Edit in Investments tab">${toLakh(s.annual_amount)}</span></td>
+    // Investment amounts fed by holdings are read-only here (edit them in Investments / Real Estate).
+    // Investment segments with no holdings behind them (custom categories, Pension Annuity) are edited here.
+    const src = isInvest ? holdingSourceFor(s, segs) : null;
+    let investAmountCols = "";
+    if (isInvest && src) {
+      const fromHoldings = s.contrib_source === "holdings";
+      const noun = src.tab === "real-estate" ? "properties" : "holdings";
+      const balTitle = `Total current value of ${src.holdingsText}. Edit them in the ${src.tabLabel} tab.`;
+      const contribTitle = fromHoldings
+        ? `Total Annual Contribution of ${src.holdingsText}. Edit them in the ${src.tabLabel} tab.`
+        : `Saved plan value: none of your ${src.label} ${noun} has an Annual Contribution yet. Enter it in the ${src.tabLabel} tab to replace this.`;
+      investAmountCols = `
+      <td><span class="num readonly-cell" title="${escapeHtml(balTitle)}">${toLakh(s.current_balance)}</span></td>
+      <td><span class="num readonly-cell${fromHoldings ? "" : " legacy-cell"}" title="${escapeHtml(contribTitle)}">${toLakh(effectiveAnnual(s))}</span></td>`;
+    } else if (isInvest) {
+      investAmountCols = `
+      <td><input type="number" class="num" step="0.01" data-field="current_balance" data-lakh="1" value="${toLakh(s.current_balance)}" title="Not linked to any holdings, so edit it here"></td>
+      <td><input type="number" class="num" step="0.01" data-field="annual_amount" data-lakh="1" value="${toLakh(effectiveAnnual(s))}" title="Not linked to any holdings, so edit it here"></td>`;
+    }
+    const baseCols = isInvest ? `${investAmountCols}
       <td><input type="number" class="num" step="0.1" data-field="return_pct" value="${s.return_pct || 0}"></td>
       <td><input type="number" class="num" step="0.5" data-field="yoy_growth_pct" value="${s.yoy_growth_pct || 0}"></td>
     ` : `
@@ -2123,7 +2153,7 @@ function renderSegmentsEditor() {
         <td><input type="number" class="num" data-field="start_year" value="${s.start_year || ''}"></td>
         <td><input type="number" class="num" data-field="end_year" value="${s.end_year || ''}"></td>
         <td class="actions">
-          <a class="src-link" data-jump-tab="${sourceTab}" title="Edit amounts in source tab">↗ ${sourceLabel}</a>
+          ${isInvest && !src ? "" : `<a class="src-link" data-jump-tab="${sourceTab}" title="Edit amounts in source tab">↗ ${sourceLabel}</a>`}
           <button class="btn-mini danger" data-del-seg="${s.id}">×</button>
         </td>
       </tr>
@@ -2566,44 +2596,123 @@ function renderNetWorthHistory() {
   });
 }
 
-/* -------- Sync investment balances from holdings (Investments + Real Estate tabs) -------- */
-// Each Future-tab investment segment's current_balance is recomputed by aggregating
-// the granular holdings from the Investments tab (by category) and Real Estate tab (sum).
+/* -------- Holdings → Future investment segments -------- */
+// Each Future investment segment is fed by holdings: Investments tab rows (matched by Category)
+// or Real Estate tab properties. Current Balance = total current value of those holdings;
+// Annual Contribution = total Annual Contribution entered on them.
+// Segments with no holdings behind them (custom categories, Pension Annuity) are edited on the Future tab.
+const SAVINGS_CATEGORY_RE = /^(savings?|savings?\s*account|bank|bank\s*account|cash)$/i;
+const SAVINGS_SEG_PATTERN = /saving|cash|bank/i;
+const REAL_ESTATE_SEG_PATTERN = /real\s*estate/i;
+const HOLDING_CATEGORY_MAP = [
+  { segPattern: /^business$/i,                  invCat: /^business$/i, label: "Business" },
+  { segPattern: /^equity$/i,                    invCat: /^equity$/i,   label: "Equity" },
+  { segPattern: /fd|fixed\s*income/i,           invCat: /^fd$/i,       label: "FD" },
+  { segPattern: /^gold$/i,                      invCat: /^gold$/i,     label: "Gold" },
+  { segPattern: /retirement|pf\s*\+\s*nps/i,    invCat: /^(retirement|pf|epf|vpf|nps|pf\s*\+\s*nps)$/i, label: "Retirement" },
+  // Savings only takes over a segment once at least one Savings holding exists
+  { segPattern: SAVINGS_SEG_PATTERN,            invCat: SAVINGS_CATEGORY_RE, label: "Savings", requireHoldings: true }
+];
+
+function hasValue(v) {
+  return v !== undefined && v !== null && String(v).trim() !== "" && !isNaN(Number(v));
+}
+function isSavingsCategory(cat) {
+  return SAVINGS_CATEGORY_RE.test(String(cat || "").trim());
+}
+// Invested ₹ for a holding. A savings account with no "invested" entered counts its balance as invested,
+// so a bank balance doesn't show up as unrealised gain.
+function investedRupees(r) {
+  if (!hasValue(r.invested_lakh) && isSavingsCategory(r.category)) return Number(r.current_value_lakh || 0) * 100000;
+  return Number(r.invested_lakh || 0) * 100000;
+}
+
+// Which holdings feed this Future segment, with their totals in ₹. null = not fed by holdings.
+function holdingSourceFor(seg, segments = appData.projection_segments || []) {
+  if (!seg || seg.type !== "investment") return null;
+  const owns = (pattern) => segments.find(s => s.type === "investment" && pattern.test(s.name || "")) === seg;
+  let rows, tab, label, noun, balanceOf, contribOf;
+  const m = HOLDING_CATEGORY_MAP.find(e => owns(e.segPattern));
+  if (m) {
+    rows = (appData.investments || []).filter(inv => m.invCat.test(String(inv.category || "").trim()));
+    if (m.requireHoldings && rows.length === 0) return null;
+    tab = "investments"; label = m.label; noun = rows.length === 1 ? "holding" : "holdings";
+    balanceOf = r => Number(r.current_value_lakh || 0) * 100000;
+    contribOf = r => hasValue(r.annual_contribution_lakh) ? Number(r.annual_contribution_lakh) * 100000 : null;
+  } else if (owns(REAL_ESTATE_SEG_PATTERN)) {
+    rows = appData.real_estate || [];
+    tab = "real-estate"; label = "Real Estate"; noun = rows.length === 1 ? "property" : "properties";
+    balanceOf = r => Number(r.current_value || 0);
+    contribOf = r => hasValue(r.annual_contribution) ? Number(r.annual_contribution) : null;
+  } else {
+    return null;
+  }
+  const contribs = rows.map(contribOf).filter(v => v !== null);
+  return {
+    tab, label,
+    tabLabel: tab === "real-estate" ? "Real Estate" : "Investments",
+    holdingsText: `${rows.length} ${label} ${noun}`,
+    count: rows.length,
+    balance: Math.round(rows.reduce((sum, r) => sum + balanceOf(r), 0)),
+    contribution: Math.round(contribs.reduce((sum, v) => sum + v, 0)),
+    contribSetCount: contribs.length
+  };
+}
+
+// Add a "Savings Account" segment the first time a Savings holding appears (idempotent).
+// Skips fresh visitors with no segments at all, like ensurePensionAnnuitySegment.
+function ensureSavingsSegment() {
+  const segs = appData.projection_segments;
+  if (!segs || segs.length === 0) return false;
+  if (!(appData.investments || []).some(inv => isSavingsCategory(inv.category))) return false;
+  if (segs.some(s => s.type === "investment" && SAVINGS_SEG_PATTERN.test(s.name || ""))) return false;
+  const salary = segs.find(s => /salary/i.test(s.name || ""));
+  segs.push({
+    id: nextId(segs),
+    name: "Savings Account",
+    type: "investment",
+    monthly_amount: 0,
+    annual_amount: 0,
+    yoy_growth_pct: 0,
+    return_pct: 3,
+    start_year: new Date().getFullYear(),
+    end_year: (salary && Number(salary.end_year)) || 2090,
+    current_balance: 0,
+    category: "",
+    contrib_source: "",
+    notes: "Auto-created from Savings holdings (Investments tab). ROI = savings account interest rate."
+  });
+  saveAll();
+  return true;
+}
+
 function syncInvestmentBalancesFromHoldings(persist = true) {
   let updated = 0;
+  if (ensureSavingsSegment()) updated++;
   const segments = appData.projection_segments || [];
-
-  // Map: segment name pattern → category match in investments table
-  // Investments tab categories: Equity, FD, Gold, Retirement, Business
-  const categoryMap = [
-    { segPattern: /^business$/i,                  invCat: /^business$/i },
-    { segPattern: /^equity$/i,                    invCat: /^equity$/i },
-    { segPattern: /fd|fixed\s*income/i,           invCat: /^fd$/i },
-    { segPattern: /^gold$/i,                      invCat: /^gold$/i },
-    { segPattern: /retirement|pf\s*\+\s*nps/i,    invCat: /^retirement$/i }
-  ];
-
-  categoryMap.forEach(({ segPattern, invCat }) => {
-    const seg = segments.find(s => s.type === "investment" && segPattern.test(s.name || ""));
-    if (!seg) return;
-    const totalRupees = (appData.investments || [])
-      .filter(inv => invCat.test((inv.category || "").trim()))
-      .reduce((sum, inv) => sum + Number(inv.current_value_lakh || 0) * 100000, 0);
-    if (Number(seg.current_balance || 0) !== totalRupees) {
-      seg.current_balance = totalRupees;
-      updated++;
+  segments.forEach(seg => {
+    const src = holdingSourceFor(seg, segments);
+    if (!src) return;
+    let changed = false;
+    if (Number(seg.current_balance || 0) !== src.balance) {
+      seg.current_balance = src.balance;
+      changed = true;
     }
+    // Contributions: once any holding in this category has an Annual Contribution, holdings drive the
+    // segment for good (blank holdings then count as 0). Until then the segment keeps its saved plan
+    // value, so plans entered before this column existed are never wiped.
+    if (src.contribSetCount > 0 && seg.contrib_source !== "holdings") {
+      seg.contrib_source = "holdings";
+      changed = true;
+    }
+    if (seg.contrib_source === "holdings" &&
+        (Number(seg.annual_amount || 0) !== src.contribution || Number(seg.monthly_amount || 0) !== 0)) {
+      seg.annual_amount = src.contribution;
+      seg.monthly_amount = 0;
+      changed = true;
+    }
+    if (changed) updated++;
   });
-
-  const reSeg = segments.find(s => s.type === "investment" && /real\s*estate/i.test(s.name || ""));
-  if (reSeg) {
-    const reTotal = (appData.real_estate || [])
-      .reduce((sum, p) => sum + Number(p.current_value || 0), 0);
-    if (Number(reSeg.current_balance || 0) !== reTotal) {
-      reSeg.current_balance = reTotal;
-      updated++;
-    }
-  }
 
   if (persist && updated > 0) saveAll();
   return { updated };
@@ -2692,7 +2801,9 @@ const MC_VOLATILITY = {
   fd:           0.02,
   "pension annuity": 0.015,
   annuity:      0.015,
-  pension:      0.02
+  pension:      0.02,
+  savings:      0.005,
+  cash:         0.005
 };
 function getMCVolatility(name) {
   const n = (name || "").toLowerCase();
@@ -3058,9 +3169,9 @@ function renderTable(tableId, rows, columns, entityName, opts = {}) {
 }
 
 /* -------------------- Add / Edit / Delete -------------------- */
-function openEditModal(entityName, id) {
+function openEditModal(entityName, id, prefill = {}) {
   const columns = CSV_SCHEMAS[entityName];
-  const row = id ? appData[entityName].find(r => String(r.id) === String(id)) : {};
+  const row = id ? appData[entityName].find(r => String(r.id) === String(id)) : { ...prefill };
   const isNew = !row || !row.id;
   $("#modal-title").textContent = (isNew ? "Add " : "Edit ") + entityName.replace(/_/g, " ");
 
@@ -3092,7 +3203,7 @@ function openEditModal(entityName, id) {
 
   $("#modal-body").innerHTML = datalistsHtml + columns.map(col => {
     if (col === "id") return "";
-    const val = row ? (row[col] || "") : "";
+    const val = row ? (row[col] ?? "") : "";
     let inputHtml;
     if (entityName === "transactions" && col === "category") {
       inputHtml = `<input type="text" list="dl-category" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick or type new…">`;
@@ -3103,22 +3214,24 @@ function openEditModal(entityName, id) {
     } else if (entityName === "investments" && col === "term") {
       inputHtml = `<input type="text" list="dl-inv-term" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick: Short/Mid/Long Term or Retirement">`;
     } else if (entityName === "investments" && col === "category") {
-      inputHtml = `<input type="text" list="dl-inv-category" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick: Equity/FD/Gold/Retirement/Business">`;
+      inputHtml = `<input type="text" list="dl-inv-category" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick: Equity/FD/Gold/Retirement/Savings/Business">`;
     } else if (entityName === "investments" && col === "owner") {
       inputHtml = `<input type="text" list="dl-inv-owner" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick existing or type new">`;
     } else if (entityName === "real_estate" && col === "owner") {
       inputHtml = `<input type="text" list="dl-re-owner" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick existing or type new">`;
     } else if (col === "date") {
       inputHtml = `<input type="date" data-field="${col}" value="${escapeHtml(val)}">`;
-    } else if (col === "amount" || col.endsWith("_amount") || col.endsWith("_lakh") || col === "outstanding" || col === "emi" || col === "monthly" || col === "annual") {
+    } else if (col === "amount" || col.endsWith("_amount") || col.endsWith("_lakh") || col === "outstanding" || col === "emi" || col === "monthly" || col === "annual" || col === "annual_contribution") {
       inputHtml = `<input type="number" step="0.01" data-field="${col}" value="${escapeHtml(val)}">`;
     } else {
       inputHtml = `<input type="text" data-field="${col}" value="${escapeHtml(val)}">`;
     }
+    const hint = FIELD_HINTS[entityName + "." + col];
     return `
       <div class="form-row">
         <label>${col.replace(/_/g, " ")}</label>
         ${inputHtml}
+        ${hint ? `<span class="muted small">${escapeHtml(hint)}</span>` : ""}
       </div>
     `;
   }).join("");
@@ -3653,6 +3766,7 @@ function wireUI() {
   // + Add buttons (null-safe)
   const wire = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   wire("#btn-add-investment", () => openEditModal("investments", null));
+  wire("#btn-add-savings", () => openEditModal("investments", null, { entity: "Savings Account", category: "Savings", term: "Short Term" }));
   wire("#btn-add-loan", () => openEditModal("loans", null));
   wire("#btn-add-property", () => openEditModal("real_estate", null));
   wire("#btn-add-txn", () => openEditModal("transactions", null));
@@ -3710,7 +3824,7 @@ function wireUI() {
   wire("#btn-sync-investments", () => {
     const result = syncInvestmentBalancesFromHoldings();
     renderProjections();
-    toast(`Synced ${result.updated} investment categor${result.updated === 1 ? 'y' : 'ies'} from holdings + Real Estate`);
+    toast(`Synced balances + contributions for ${result.updated} investment categor${result.updated === 1 ? 'y' : 'ies'} from holdings + Real Estate`);
   });
   const goalsImp = $("#import-goals");
   if (goalsImp) goalsImp.onchange = e => { if (e.target.files[0]) importTable("goals", e.target.files[0]); };

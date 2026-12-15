@@ -867,6 +867,11 @@ input:focus, select:focus, textarea:focus {
   min-width: 60px;
   text-align: right;
 }
+/* Plan value not yet backed by holdings' Annual Contribution */
+.readonly-cell.legacy-cell {
+  border-color: var(--warning);
+  background: var(--warning-faint);
+}
 .src-link {
   display: inline-block;
   padding: 3px 8px;

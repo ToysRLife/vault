@@ -3,26 +3,27 @@
  * Do NOT commit your personal data to this file if pushing to a public repo.
  */
 window.EMBEDDED_SEED = {
-  investments: `id,entity,term,category,expiry,invested_lakh,current_value_lakh,realized_profit_lakh,owner,client_id,policy_number,due_date,notes
-1,Equity Mutual Fund,Long Term,Equity,2030,5,7,0,,,,,Sample
-2,Direct Stocks,Long Term,Equity,,3,5,0,,,,,Sample
-3,PPF,Long Term,FD,2035,3,5,0,,,,2035,Sample
-4,SSY,Long Term,FD,2040,2,3,0,,,,2040,Sample
-5,Fixed Deposit,Mid Term,FD,2028,2,2.2,0,,,,2028,Sample
-6,Gold Jewellery,Long Term,Gold,,2,4,0,,,,,Sample
-7,Sovereign Gold Bond,Long Term,Gold,2028,1,2,0,,,,,Sample
-8,Provident Fund,Retirement,Retirement,2046,10,10,0,,,,,Sample
-9,NPS,Retirement,Retirement,2049,2,2.5,0,,,,,Sample
-10,ULIP,Mid Term,Equity,2029,1,1.2,0,,,,,Sample
+  investments: `id,entity,term,category,expiry,invested_lakh,current_value_lakh,annual_contribution_lakh,realized_profit_lakh,owner,client_id,policy_number,due_date,notes
+1,Equity Mutual Fund,Long Term,Equity,2030,5,7,0.4,0,,,,,Sample
+2,Direct Stocks,Long Term,Equity,,3,5,0.1,0,,,,,Sample
+3,PPF,Long Term,FD,2035,3,5,1,0,,,,2035,Sample
+4,SSY,Long Term,FD,2040,2,3,0.5,0,,,,2040,Sample
+5,Fixed Deposit,Mid Term,FD,2028,2,2.2,0,0,,,,2028,Sample
+6,Gold Jewellery,Long Term,Gold,,2,4,0,0,,,,,Sample
+7,Sovereign Gold Bond,Long Term,Gold,2028,1,2,0.1,0,,,,,Sample
+8,Provident Fund,Retirement,Retirement,2046,10,10,1.2,0,,,,,Sample
+9,NPS,Retirement,Retirement,2049,2,2.5,0.3,0,,,,,Sample
+10,ULIP,Mid Term,Equity,2029,1,1.2,0.1,0,,,,,Sample
+11,Savings Account,Short Term,Savings,,1.5,1.5,0,0,,,,,Sample - bank savings balance
 `,
   loans: `id,category,outstanding,end_year,emi,notes
 1,Home,2000000,2040,20000,Sample home loan
 2,Personal,500000,2032,8000,Sample personal loan
 `,
-  real_estate: `id,property,address,owner,purchase_year,acquired_cost,current_value,outstanding_loan,monthly_rent,notes
-1,Primary Residence,,,2020,3000000,3500000,2000000,0,Sample - with home loan
-2,Investment Apartment,,,2022,2500000,2800000,0,15000,Sample - rented out
-3,Plot,,,2023,1000000,1200000,0,0,Sample - land
+  real_estate: `id,property,address,owner,purchase_year,acquired_cost,current_value,outstanding_loan,monthly_rent,annual_contribution,notes
+1,Primary Residence,,,2020,3000000,3500000,2000000,0,250000,Sample - with home loan
+2,Investment Apartment,,,2022,2500000,2800000,0,15000,0,Sample - rented out
+3,Plot,,,2023,1000000,1200000,0,0,0,Sample - land
 `,
   transactions: `id,date,merchant,amount,category,subcategory,card,source_statement,notes
 1,2026-04-15,LOCAL CAFE,250.00,Dining,Cafe,Credit Card,Sample,
@@ -81,6 +82,7 @@ window.EMBEDDED_SEED = {
 15,Travel & Discretionary,expense,0,100000,7,0,2026,2080,0,Annual lumpy travel + shopping
 16,Insurance Premiums,expense,0,60000,5,0,2026,2080,0,Term + Car + Life Insurance etc
 17,Pension Annuity,investment,0,0,0,6,2049,2090,0,Mandatory 40% of NPS at age 60 (low return low vol)
+18,Savings Account,investment,0,0,0,3,2026,2046,150000,Bank savings balance - synced from Investments tab
 `,
   projection_segment_yearly: `id,segment_id,year,annual_amount,return_pct,notes
 `,
