@@ -9,11 +9,36 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/simple.css">
+  <link rel="stylesheet" href="css/cloud.css">
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body data-theme="dark">
+
+  <!-- Sign-in screen (js/cloud.js). Nothing is shown or kept until you sign in or try sample data. -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="gate-card" role="dialog" aria-labelledby="gate-title">
+      <div class="gate-brand">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="brand-name">Vault</div>
+          <div class="brand-tag">Wealth OS</div>
+        </div>
+      </div>
+      <h1 id="gate-title">Your money, in your own private account</h1>
+      <p class="gate-lead">Sign in with Google to see and update your money. It's saved in Vault's Firebase database, where only you can read it, and nothing is kept in this browser.</p>
+      <button type="button" class="gate-google" id="gate-signin">Sign in with Google</button>
+      <button type="button" class="gate-demo" id="gate-demo">Try with sample data</button>
+      <p class="gate-note" id="gate-note">You'll sign in each time you open Vault. Sample data is never saved.</p>
+      <div class="gate-status" id="gate-status" role="status" aria-live="polite"></div>
+      <div class="gate-extra" id="gate-extra"></div>
+    </div>
+  </div>
+  <div id="demo-banner" class="demo-banner" hidden>
+    <span>Sample data. Nothing is saved.</span>
+    <button type="button" id="demo-signin">Sign in to use your own</button>
+  </div>
 
   <!-- SIDEBAR -->
   <aside class="sidebar">
@@ -49,6 +74,7 @@
         <span class="theme-icon-dark">◐</span>
         <span class="theme-icon-light">◑</span>
       </button>
+      <div class="account-chip" id="account-chip"></div>
       <div class="storage-pill" id="storage-info-pill"></div>
     </div>
   </aside>
@@ -88,7 +114,7 @@
       <div class="welcome-card card" id="welcome-card" style="display:none">
         <div class="welcome-icon">👋</div>
         <h2>Welcome to Vault</h2>
-        <p class="welcome-lead">Your personal wealth &amp; retirement planning dashboard. All data stays in <b>your browser</b> only — nothing is uploaded or shared.</p>
+        <p class="welcome-lead">Your personal wealth &amp; retirement planning dashboard. Your data is saved in your own private Firebase account; nothing is kept in this browser.</p>
         <p class="muted small">Get started by:</p>
         <div class="welcome-actions">
           <button class="btn primary" id="btn-welcome-seed">Load Sample Data</button>
@@ -582,11 +608,15 @@
         </div>
       </div>
       <div class="card">
+        <div class="card-head"><h3>Account</h3></div>
+        <div id="account-card-body" class="muted"></div>
+      </div>
+      <div class="card">
         <div class="card-head"><h3>Data Storage</h3></div>
-        <p class="muted">All data lives in your browser's localStorage. Use Import/Export to sync with CSV files on disk.</p>
+        <p class="muted">Your data lives in your Firebase account, one table per kind of data (investments, loans, transactions…). Every change is saved within a second. Use Import/Export to copy it to or from CSV files on disk.</p>
         <div class="row">
           <button class="btn ghost" id="btn-load-seed">Load Seed Data</button>
-          <button class="btn ghost" id="btn-clear-data">Clear All Data</button>
+          <button class="btn ghost" id="btn-clear-data">Delete All My Data</button>
           <label class="btn ghost" id="btn-import-all">Import All CSVs<input type="file" id="bulk-import" accept=".csv" multiple hidden></label>
           <button class="btn primary" id="btn-export-all">Export All CSVs</button>
         </div>
@@ -635,6 +665,8 @@
   <script src="js/seed-data.js"></script>
   <script src="js/app.js"></script>
   <script src="js/gold.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/simple.js"></script>
 </body>
 </html>

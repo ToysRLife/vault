@@ -1,0 +1,54 @@
+/* ---------- Sign-in screen ---------- */
+body.gate-open { overflow: hidden; }
+body.gate-open .sidebar, body.gate-open .app-main, body.gate-open #simple-app { visibility: hidden; }
+.auth-gate {
+  position: fixed; inset: 0; z-index: 100; overflow-y: auto;
+  display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+  background: var(--bg, #07080d); color: var(--text, #f2f3f7);
+}
+.auth-gate[hidden] { display: none; }
+.gate-card {
+  width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px;
+  background: var(--bg-card, #11141c); border: 1px solid var(--border, rgba(255,255,255,0.1));
+  border-radius: 22px; padding: 30px 26px;
+}
+.gate-brand { display: flex; align-items: center; gap: 12px; }
+.gate-card h1 { margin: 6px 0 0; font-size: 26px; line-height: 1.2; }
+.gate-lead { margin: 0; color: var(--text-muted, #a7adbd); font-size: 15px; line-height: 1.5; }
+.gate-google, .gate-demo {
+  min-height: 52px; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; padding: 0 18px;
+}
+.gate-google { border: 0; background: #ffffff; color: #1b1b1f; }
+.gate-google:hover:not(:disabled) { background: #e9ecf2; }
+.gate-google:disabled { opacity: .6; cursor: default; }
+.gate-demo { border: 1px solid var(--border, rgba(255,255,255,0.18)); background: transparent; color: inherit; }
+.gate-demo:hover { border-color: var(--accent, #8b5cf6); }
+.gate-google:focus-visible, .gate-demo:focus-visible { outline: 3px solid var(--accent, #8b5cf6); outline-offset: 2px; }
+.gate-note { margin: 0; font-size: 13px; color: var(--text-muted, #a7adbd); line-height: 1.5; }
+.gate-status { font-size: 14px; min-height: 20px; }
+.gate-status.is-error { color: #ff9b8f; }
+.gate-move { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border, rgba(255,255,255,0.1)); padding-top: 16px; }
+.gate-move h2 { margin: 0; font-size: 18px; }
+.gate-move p { margin: 0; font-size: 14px; color: var(--text-muted, #a7adbd); line-height: 1.5; }
+
+/* ---------- Sample-data banner ---------- */
+.demo-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 40px;
+  display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 12px;
+  background: #ffd84a; color: #1b1b1f; font-size: 14px; font-weight: 600;
+}
+.demo-banner[hidden] { display: none; }
+.demo-banner button { border: 0; border-radius: 8px; background: #1b1b1f; color: #fff; font: inherit; font-size: 13px; padding: 5px 12px; cursor: pointer; }
+body.demo-mode { padding-top: 40px; }
+body.demo-mode #simple-app { top: 40px; }
+body.demo-mode .sidebar { top: 40px; height: calc(100vh - 40px); }
+
+/* ---------- Account (sidebar footer + Settings) ---------- */
+.account-chip { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; }
+.account-chip:empty { display: none; }
+.account-email { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted, #a7adbd); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-btn { border: 1px solid var(--border, rgba(255,255,255,0.15)); background: transparent; color: inherit; border-radius: 8px; font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.account-btn:hover { border-color: var(--accent, #8b5cf6); }
+#account-card-body p { margin: 0 0 12px; }
+.s-account { margin: 14px 0 4px; }
+.s-account .s-link { min-height: 0; padding: 0 2px; font-size: 14px; }

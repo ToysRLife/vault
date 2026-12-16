@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Vault: each signed-in person can read and write only their own data.
+//   users/{uid}                  account record + settings
+//   users/{uid}/{table}/{row}    one document per row (investments, loans, transactions, ...)
+// Everything else is closed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /{table}/{row} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+  }
+}

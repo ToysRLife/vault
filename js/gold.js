@@ -233,9 +233,12 @@
   window.renderGoldCard = renderGoldCard;
   window.VaultGold = { isGoldHolding, parseGold, gramsIn, rate24, rateFor, summary, refresh: refreshGoldRate, setManual, useLive, afterRateChange, state, WEIGHT_RE };
 
-  document.addEventListener("DOMContentLoaded", () => {
+  // Value gold and check today's price. With sign-in (js/cloud.js) this runs once your data has loaded.
+  function start() {
     if (typeof appData === "undefined") return;
     if (applyGoldRate()) { try { syncInvestmentBalancesFromHoldings(false); } catch (e) { /* ignore */ } saveAll(); }
     refreshGoldRate(false).then((updated) => { if (updated) afterRateChange(); });
-  });
+  }
+  window.VaultGold.start = start;
+  document.addEventListener("DOMContentLoaded", () => { if (!window.VaultCloud) start(); });
 })();
