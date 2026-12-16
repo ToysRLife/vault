@@ -1,12 +1,12 @@
 # Vault — Personal Wealth OS
 
-> A static, browser-only personal finance + retirement planning dashboard. No server. No account. No cloud. No telemetry. Open `index.html` and go.
+> A static personal finance + retirement planning dashboard. Sign in with Google and your data is saved in your own private Firebase account. Nothing is kept in the browser. No server of your own to run.
 
 **🌐 Live demo:** [toysrlife.github.io/vault](https://toysrlife.github.io/vault/) · **📂 Repo:** [github.com/ToysRLife/vault](https://github.com/ToysRLife/vault)
 
 ---
 
-All data lives in your browser's localStorage; CSV import/export keeps your master files on disk. The seed data shipped here is **sample/example** — replace with your own via the UI or by editing CSVs.
+All data lives in Firestore under your Google account, one table per kind of data; CSV import/export keeps copies on disk. Visitors who don't sign in can try sample data, which is never saved. The seed data shipped here is **sample/example**.
 
 ## Highlights
 
@@ -31,22 +31,32 @@ All data lives in your browser's localStorage; CSV import/export keeps your mast
 
 ## Quick Start
 
-### Option A — Just try the live demo
-Open **https://toysrlife.github.io/vault/** — no install, no signup. Seed data loads instantly. Click around. All edits stay in *your* browser only.
+### Option A — Try it
+Open **https://toysrlife.github.io/vault/** and click **Try with sample data** (nothing is saved), or **Sign in with Google** to keep your own data.
 
 ### Option B — Run it locally
-1. Clone or download this repo
-2. Open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari)
-3. Seed data auto-loads on first visit
-4. Click **Settings → Load Seed Data** anytime to reset to defaults
-5. Use **Settings → Export All CSVs** to back up your data to disk
-6. Use **Import All CSVs** to restore from disk
+1. Clone or download this repo and do the one-time Firebase setup below
+2. Serve the folder over http (Google sign-in doesn't work from `file://`):
+   `python -m http.server 8000` then open **http://localhost:8000**
+3. Sign in with Google. Use **Settings → Export All CSVs** any time for a copy on disk
 
-### Option C — Self-host as your own private dashboard
-1. Fork this repo
+### Option C — Your own copy
+1. Fork this repo, create your own Firebase project (below) and put its config in `js/firebase-config.js`
 2. Enable GitHub Pages (Settings → Pages → Source: `Deploy from a branch` → `main` / root)
-3. Your private copy is now live at `https://<your-username>.github.io/vault/`
-4. Use Import/Export CSVs to roundtrip your real data without committing it
+3. Add `<your-username>.github.io` to Firebase → Authentication → Settings → Authorized domains
+
+## Firebase Setup (one time)
+
+1. **Create the project**: [Firebase console](https://console.firebase.google.com) → *Add project* (e.g. "vault"). Google Analytics isn't needed.
+2. **Turn on Google sign-in**: *Build → Authentication → Get started → Sign-in method → Google → Enable*, pick a support email, save.
+3. **Allow your web addresses**: *Authentication → Settings → Authorized domains*. `localhost` is there already; add `toysrlife.github.io` (or your own GitHub Pages domain).
+4. **Create the database**: *Build → Firestore Database → Create database*, choose a location (e.g. `asia-south1` Mumbai; this can't be changed later), start in **production mode**.
+5. **Publish the rules**: *Firestore → Rules*, replace everything with the contents of [`firestore.rules`](firestore.rules), click *Publish*. (Or with the Firebase CLI: `firebase deploy --only firestore:rules`.) Each person can then read and write only their own data.
+6. **Register the web app**: *Project settings (gear) → General → Your apps → Web (`</>`)*, give it a name (no Hosting needed), then copy the `firebaseConfig` values into [`js/firebase-config.js`](js/firebase-config.js). These values are not secrets and are safe to commit.
+
+Tables are created automatically: on first sign-in Vault creates `users/{your uid}`, and each table (`investments`, `loans`, `transactions`, …) appears under it the first time a row is saved.
+
+**Moving data from the old browser-only version:** sign in from the same browser and web address you used before. Vault finds the old browser copy, offers to move it into your account, and then deletes it from the browser. If your old data was opened from `file://`, export CSVs from the old version first, then sign in and use **Settings → Import All CSVs**.
 
 ## Project Layout
 
@@ -78,8 +88,8 @@ vault/
 
 ### Data Model
 - CSV-first. Every entity has a schema in `CSV_SCHEMAS` inside `js/app.js`.
-- On first run, app loads sample seeds from `js/seed-data.js` (works without a server).
-- Edits are saved to `localStorage` continuously.
+- Sample data comes from `data/*.csv` (or the embedded copy in `js/seed-data.js`).
+- After Google sign-in, data loads from Firestore (`users/{uid}/{table}/{rowId}`, one document per row, plus `users/{uid}` for settings). Every edit sends only the changed rows, within a second (`js/cloud.js`). Firestore's offline cache is off and the sign-in is held in memory, so nothing is kept in the browser; you sign in each visit.
 - `Settings → Export All CSVs` writes your current state to disk as CSV downloads.
 - Bumping `SEED_VERSION` only **adds** missing sections; never overwrites your data.
 
@@ -145,8 +155,8 @@ Transactions are extracted, auto-categorized via merchant rules, and shown for r
 
 ## Privacy
 
-- All data in your browser's localStorage. Nothing leaves your machine.
-- The only network calls are to CDNs for Chart.js, PapaParse, and pdf.js, plus a daily gold price download (no data sent). To go fully offline, download those files to a local `lib/` folder and update the `<script>` src paths in `index.html`.
+- Your data is stored in Firestore under your Google account. The rules in `firestore.rules` let each signed-in person read and write only their own data. Nothing is kept in the browser: no localStorage, no offline database, and the sign-in is in memory only.
+- Network calls: Firebase (Google sign-in and Firestore), CDNs for Chart.js, PapaParse and pdf.js, and a daily gold price download (no data sent).
 - The seed data shipped in this repo is **sample data only** — replace with your own via the UI or by editing CSVs.
 
 ## Tech Stack
@@ -171,9 +181,9 @@ Transactions are extracted, auto-categorized via merchant rules, and shown for r
 
 ## Privacy & Security
 
-- All data in your browser's localStorage. Nothing leaves your machine.
-- The only network calls are to public CDNs for Chart.js, PapaParse, and pdf.js, plus the daily gold price download (no data sent). To go fully offline, download those files into a local `lib/` folder and update the `<script>` src paths in `index.html`.
-- This repo contains **only sample data**. Your real numbers stay in your browser.
+- Each person's data lives in their own `users/{uid}` area in Firestore, protected by `firestore.rules`. Whoever owns the Firebase project can see the data in the Firebase console, so use your own project for your own money.
+- The Firebase web config in `js/firebase-config.js` is not a secret; access is controlled by the rules.
+- This repo contains **only sample data**. Your real numbers are in your Firebase account, never in the repo.
 
 ## License
 

@@ -1,6 +1,7 @@
 /* =========================================================================
- * Finance Tracker - app.js (single-file, file:// compatible)
- * Data lives in localStorage. CSV import/export to disk for portability.
+ * Finance Tracker - app.js
+ * Data lives in your Firebase account after Google sign-in (js/cloud.js); nothing is
+ * kept in the browser. CSV import/export to disk for portability.
  * ========================================================================= */
 "use strict";
 
@@ -38,13 +39,13 @@ const COLORS = [
 /* Theme + topbar */
 function setTheme(theme) {
   document.body.setAttribute("data-theme", theme);
-  localStorage.setItem("vault_theme", theme);
+  if (window.VaultCloud) VaultCloud.setPref("theme", theme);   // saved in your account, not the browser
   // re-render the active tab so charts pick up new colors
   const active = $(".nav-item.active");
   if (active) renderTab(active.dataset.tab);
 }
 function initTheme() {
-  const stored = localStorage.getItem("vault_theme") || "dark";
+  const stored = document.body.getAttribute("data-theme") || "dark";   // your saved theme is applied after sign-in
   document.body.setAttribute("data-theme", stored);
   const toggleHandler = () => {
     const next = document.body.getAttribute("data-theme") === "dark" ? "light" : "dark";
@@ -129,6 +130,13 @@ const appData = {
 };
 
 const charts = {}; // chartId -> Chart instance
+
+// Empty starting state, used when signing in, signing out or starting sample data
+const APPDATA_DEFAULTS = JSON.parse(JSON.stringify(appData));
+function resetAppData() {
+  const fresh = JSON.parse(JSON.stringify(APPDATA_DEFAULTS));
+  Object.keys(fresh).forEach(k => { appData[k] = fresh[k]; });
+}
 
 /* -------------------- Utilities -------------------- */
 const $ = (sel, ctx = document) => ctx.querySelector(sel);
@@ -248,39 +256,20 @@ function addToTaxonomy(type, name, parent = "") {
 }
 
 /* -------------------- Storage -------------------- */
+// Every change is sent to your Firebase account (only the rows that changed); nothing is saved in the browser.
 function saveAll() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-    updateStorageInfo();
-  } catch (e) {
-    toast("Could not save to localStorage: " + e.message, "error");
-  }
+  if (window.VaultCloud) VaultCloud.schedule();
+  updateStorageInfo();
 }
-function loadAll() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    Object.keys(appData).forEach(k => {
-      if (parsed[k] !== undefined) appData[k] = parsed[k];
-    });
-    // No auto seed-loading. We only mark the version (so we don't re-check).
-    // To load sample data, user clicks Settings → Load Seed Data explicitly.
-    localStorage.setItem(VERSION_KEY, String(SEED_VERSION));
-    return true;
-  } catch (e) {
-    console.error("Load failed:", e);
-    return false;
-  }
-}
+// Data is loaded from your Firebase account after sign-in (js/cloud.js).
+function loadAll() { return false; }
 function updateStorageInfo() {
-  const size = (localStorage.getItem(STORAGE_KEY) || "").length;
-  const kb = (size / 1024).toFixed(1);
-  const detail = `Stored: ${kb} KB · ${appData.transactions.length} txns · ${appData.investments.length} investments · ${appData.loans.length} loans · ${appData.real_estate.length} properties · ${appData.planned_budget.length} planned items`;
+  const st = window.VaultCloud ? VaultCloud.statusText() : { short: "", long: "" };
+  const counts = `${appData.transactions.length} txns · ${appData.investments.length} investments · ${appData.loans.length} loans · ${appData.real_estate.length} properties`;
   const el = $("#storage-info");
-  if (el) el.textContent = detail;
+  if (el) el.textContent = `${st.long} ${counts}`;
   const pill = $("#storage-info-pill");
-  if (pill) pill.textContent = `${kb} KB · ${appData.transactions.length} txns`;
+  if (pill) pill.textContent = st.short;
 }
 
 /* -------------------- CSV I/O -------------------- */
@@ -370,6 +359,8 @@ function coerceNumeric(name, rows) {
 const IS_FILE_PROTOCOL = window.location.protocol === "file:";
 
 async function loadSeed() {
+  if (window.VaultCloud && VaultCloud.mode() === "cloud" && !isAppDataEmpty() &&
+      !confirm("Replace the data in your account with sample data? Your current data will be deleted from your account.")) return;
   let loaded = 0;
   let usedEmbedded = false;
   for (const [name, path] of Object.entries(SEED_FILES)) {
@@ -3765,12 +3756,12 @@ function wireUI() {
     if (expBtn) expBtn.click();
   });
   wireSafe("#btn-clear-data", () => {
-    if (!confirm("Clear all stored data? This cannot be undone.")) return;
-    localStorage.removeItem(STORAGE_KEY);
-    Object.keys(appData).forEach(k => { if (Array.isArray(appData[k])) appData[k] = []; });
-    appData.assumptions = { return_pct: 8, inflation_pct: 6, annual_expense: 2700000, years: 30 };
+    const inCloud = window.VaultCloud && VaultCloud.mode() === "cloud";
+    if (!confirm(inCloud ? "Delete ALL your data from your account? This cannot be undone." : "Clear the sample data?")) return;
+    resetAppData();
+    saveAll();          // removes every row from your account
     renderAll();
-    toast("Cleared.");
+    toast(inCloud ? "All your data was deleted from your account." : "Cleared.");
   });
 
   // Per-table import/export
@@ -3967,24 +3958,20 @@ function openPlanEditor() {
 
 /* -------------------- Init -------------------- */
 function init() {
-  // URL-based reset: visit index.html?reset=1 to wipe localStorage and reload
-  const params = new URLSearchParams(window.location.search);
-  if (params.has("reset")) {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(VERSION_KEY);
-    history.replaceState({}, "", window.location.pathname);
-    location.reload();
-    return;
-  }
-
   initTheme();
   initTabs();
   initDrawer();
   wireUI();
   updateTopbarTitle("dashboard");
-  loadAll();      // populates appData from localStorage if present, otherwise leaves it empty
-  // Auto-snapshot net worth once per month (skips if no data)
-  takeNetWorthSnapshot(false);
-  renderAll();    // empty state shows a welcome card with explicit opt-in to load sample data
+  // Shows the sign-in screen; your data loads from Firebase after Google sign-in,
+  // or "Try with sample data" fills the page without saving anything.
+  if (window.VaultCloud) VaultCloud.start();
+  else onVaultDataReady();
+}
+
+// Called once data is in place (after sign-in, or when sample data starts)
+function onVaultDataReady() {
+  takeNetWorthSnapshot(false);   // auto-snapshot net worth once per month (skips if no data)
+  renderAll();                   // empty state shows a welcome card with an opt-in to load sample data
 }
 document.addEventListener("DOMContentLoaded", init);

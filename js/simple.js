@@ -866,7 +866,8 @@
         ${incomes.map((s) => row((s.name || "Income") + " comes in", "+ " + money(effectiveAnnual(s) / 12), (s.name || "Salary") + " is  per month", "c-in")).join("")}
         ${plannedOut ? row("Planned spending goes out", "− " + money(plannedOut), "", "c-out") : ""}
         ${!incomes.length && !plannedOut ? '<div class="s-muted">Say “salary is 1 lakh per month” to add it.</div>' : ""}
-      </div>`;
+      </div>
+      ${window.VaultCloud ? window.VaultCloud.accountHtml() : ""}`;
   }
 
   function goldRateNote() {
@@ -972,7 +973,9 @@
       inp.value = b.dataset.text; inp.focus();
       const pos = b.dataset.text.indexOf("  ");
       if (pos >= 0) { inp.value = b.dataset.text.replace("  ", " "); inp.setSelectionRange(pos + 1, pos + 1); }
-    } else if (act === "detailed") exitSimple();
+    } else if (act === "signout") { if (window.VaultCloud) window.VaultCloud.signOut(); }
+    else if (act === "signin") { if (window.VaultCloud) window.VaultCloud.leaveDemo(); }
+    else if (act === "detailed") exitSimple();
     else if (act === "sample") {
       Promise.resolve(loadSeed()).then(() => { if (document.body.classList.contains("simple-mode")) renderMain(); });
     }
@@ -984,8 +987,9 @@
   }
 
   /* ---------------- switching modes ---------------- */
-  function setMode(m) { try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* storage off */ } }
-  function enterSimple() {
+  // The Simple/Detailed choice is saved in your account (js/cloud.js), never in the browser
+  function setMode(m) { if (window.VaultCloud) window.VaultCloud.setPref("mode", m); }
+  function enterSimple(silent) {
     if (!root.firstChild) buildShell();
     document.body.classList.add("simple-mode");
     document.body.classList.remove("drawer-open");
@@ -993,14 +997,14 @@
     S.view = "home"; S.plan = null;
     try { if (typeof applyGoldRate === "function") applyGoldRate(); } catch (e) { console.warn(e); }
     renderMain(); renderSheet(); renderListening();
-    setMode("simple");
+    if (silent !== true) setMode("simple");
     window.scrollTo(0, 0);
   }
-  function exitSimple() {
+  function exitSimple(silent) {
     if (S.listening) stopVoice(true);
     document.body.classList.remove("simple-mode");
     root.hidden = true;
-    setMode("detailed");
+    if (silent !== true) setMode("detailed");
     try { renderAll(); } catch (e) { console.warn(e); }
   }
 
@@ -1011,12 +1015,9 @@
     root.addEventListener("keydown", onKey);
     ["btn-simple-mode", "btn-simple-mode-mobile"].forEach((id) => {
       const b = document.getElementById(id);
-      if (b) b.addEventListener("click", enterSimple);
+      if (b) b.addEventListener("click", () => enterSimple(false));
     });
-    let saved = "";
-    try { saved = localStorage.getItem(MODE_KEY) || ""; } catch (e) { /* storage off */ }
-    const params = new URLSearchParams(location.search);
-    if (params.has("simple") || (saved === "simple" && !params.has("detailed"))) enterSimple();
+    // Which mode to open in comes from your account, after sign-in (js/cloud.js)
   }
 
   // Exposed for tests and for the detailed app
