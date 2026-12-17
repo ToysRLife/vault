@@ -132,12 +132,6 @@
     [/\b(maid|cook|cleaning|driver)\b/, "Maid", "Maid + Car Cleaning", "Home help"],
     [/\b(car service|bike service|repairs?|servicing|maintenance|society)\b/, "Service", "Car Service", "Repairs and upkeep"]
   ];
-  const ASK_CATS = [
-    ["Groceries", "Grocery", "Bulk Grocery"], ["Eating out", "Dining", "Restaurant"],
-    ["Petrol", "Fuel", "Petrol"], ["Bills", "Utility", ""],
-    ["Shopping", "Shopping", "Retail"], ["Medical", "Medical", ""],
-    ["Getting around", "Travel", "Local Transport"], ["Something else", "Misc", ""]
-  ];
   const GROUP_NAMES = { Savings: "Bank savings", Equity: "Mutual funds & stocks", FD: "FD, PPF & deposits", Gold: "Gold", Retirement: "PF & NPS (for retirement)", Business: "Business" };
 
   /* ---------------- finding things in your data ---------------- */
@@ -176,15 +170,33 @@
   const loanName = (l) => { const c = String(l.category || "").trim(); return /loan/i.test(c) ? c : (c ? c + " loan" : "Loan"); };
 
   /* ---------------- understanding a sentence ---------------- */
-  // Returns a plan: confirm (check card), ask (one question), answer, or info.
-  function understand(raw) {
-    const t = raw.toLowerCase().replace(/\s+/g, " ").trim();
+  // Voice typing often writes short names as "N.P.S." or "n p s": turn them back into "nps"
+  const ACRONYMS = ["epf", "vpf", "nps", "ppf", "sip", "ssy", "sgb", "emi", "lic", "fd", "rd", "pf", "mf"];
+  function normalize(raw) {
+    let t = String(raw || "").toLowerCase().replace(/\s+/g, " ").trim();
+    ACRONYMS.forEach((a) => { t = t.replace(new RegExp("\\b" + a.split("").join("[. ]?") + "\\b\\.?", "g"), a); });
+    return t;
+  }
+  function moneyIn(t) {
     // Weights and gold purity ("10 g", "22K") are not money
-    let tMoney = stripWeights(t).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
-    if (/\b(gold|sgb|jewell?ery)\b/.test(t) && (/\b(rate|price)\b/.test(t) || tMoney !== t)) tMoney = tMoney.replace(/\b(14|18|22|24)\s*k\b/g, " ");
-    const amt = parseAmount(tMoney);
-    const when = dayFrom(t);
+    let tm = stripWeights(t).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
+    if (/\b(gold|sgb|jewell?ery)\b/.test(t) && (/\b(rate|price)\b/.test(t) || tm !== t)) tm = tm.replace(/\b(14|18|22|24)\s*k\b/g, " ");
+    return parseAmount(tm);
+  }
+  const dayOffset = (t) => (/day before yesterday/.test(t) ? 2 : /\byesterday\b/.test(t) ? 1 : 0);
+  const dateFromOffset = (n) => { const d = new Date(); d.setDate(d.getDate() - (Number(n) || 0)); return d; };
 
+  // Returns a plan: a check card (every part changeable), an answer, a question, or a short message.
+  function understand(raw) {
+    const t = normalize(raw);
+    const ctx = { t, raw: String(raw || "").trim(), amt: moneyIn(t), when: dayOffset(t) };
+    const p = understandCtx(ctx);
+    p.ctx = ctx;
+    return p;
+  }
+  function understandCtx(ctx) {
+    const { t, amt } = ctx;
+    const when = dateFromOffset(ctx.when);
     if (QUESTION.test(t)) return answer(t, amt);
 
     // Gold rate: "gold rate is 12,500 per gram", "use online gold rate"
@@ -193,19 +205,13 @@
       if (amt) return goldRatePlan(t, amt);
       return answer(t, null);
     }
-
-    if (/\bloans?\b/.test(t) && !/\bemi\b/.test(t)) {
-      if (!amt) return info("How much is the loan?", "Try: “Home loan left is 18 lakh”.");
-      return loanPlan(t, amt);
-    }
-
     // Gold by weight: "my gold jewellery is 55 grams", "bought 10 g gold for 75,000"
     const goldWords = /\b(gold|sgb|sovereign|jewell?ery|ornaments?|necklace|chains?|bangles?|rings?|earrings?)\b/;
     if (GOLD()) {
       const w = GOLD().gramsIn(t, /\b(sgb|sovereign|bonds?)\b/.test(t));
       if (w.count && w.grams > 0 && (goldWords.test(t) || goldHoldings().some((h) => nameHit(h.entity, t)))) return goldWeightPlan(t, w.grams, amt, when);
     }
-
+    // Monthly plans: "my PF is 12,500 a month", "salary is 1 lakh per month"
     if (PLAN.test(t) && amt) {
       const yearly = YEARLY.test(t) ? amt : amt * 12;
       const invHit = INV_KINDS.some((k) => k.re.test(t));
@@ -214,46 +220,225 @@
       if (hs.list.length > 1) return ask("Which investment is that for?", hs.list.map((h) => ({ label: h.entity, plan: () => contributionPlan(h, yearly) })));
       if (hs.list.length === 1) return contributionPlan(hs.list[0], yearly);
     }
+    if (EARN.test(t) && /\brefund\b/.test(t) && amt) return refundPlan(t, ctx.raw, amt, when);
 
-    if (amt && SETV.test(t) && !SPEND.test(t) && !EARN.test(t) && !ADD_STRICT.test(t)) {
-      if (SAVINGS_WORDS.test(t)) {
-        const sv = pickSavings(t);
-        return sv ? setHolding(sv, amt) : newSavings(amt);
-      }
-      if (PROPERTY_WORDS.test(t) && (appData.real_estate || []).length) {
-        const all = appData.real_estate;
-        const hit = all.filter((p) => nameHit(p.property, t));
-        const list = hit.length ? hit : all;
-        if (list.length > 1) return ask("Which property?", list.map((p) => ({ label: p.property, plan: () => setProperty(p, amt) })));
-        return setProperty(list[0], amt);
-      }
-      const hs = findHoldings(t);
-      if (hs.list.length > 1) return ask("Which one is " + money(amt) + " now?", hs.list.map((h) => ({ label: h.entity, plan: () => setHolding(h, amt) })));
-      if (hs.list.length === 1) return setHolding(hs.list[0], amt);
-    }
+    const type = guessType(t);
+    const signal = type !== "spend" || SPEND_CATS.some(([re]) => re.test(t)) || SPEND.test(t);
+    if (!amt && !signal) return info("Sorry, I didn't catch that.", "Try saying it like: “Spent 500 on vegetables”, “Add 10 lakh to NPS” or “Salary 1 lakh came”.");
+    return draftPlan(draftFor(type, ctx));
+  }
 
-    const investHit = INV_KINDS.some((k) => k.re.test(t)) || /\binvest/.test(t) ||
+  // Best guess of what kind of thing happened. The check card lets you change it.
+  const ADD_VERB = /\b(add|added|adding|put|putting|invest|invested|investing|deposit|deposited|transfer|transferred|top ?up|topped up|moved?|saved?|sip)\b/;
+  const WITHDRAW = /\b(withdr[ae]w|withdrawn|withdraw|took out|take out|taken out)\b/;
+  function guessType(t) {
+    if (/\bloans?\b/.test(t) && !/\bemi\b/.test(t)) return "loan";
+    if (WITHDRAW.test(t)) return "spend";
+    const addVerb = ADD_VERB.test(t);
+    const savingsHit = SAVINGS_WORDS.test(t) || /\bbank\b/.test(t);
+    const holdHit = INV_KINDS.some((k) => k.re.test(t)) || /\binvest/.test(t) ||
       investments().some((h) => !isSavingsCategory(h.category) && nameHit(h.entity, t));
-    if (investHit && (ADD.test(t) || !EARN.test(t))) {
-      if (!amt) return info("How much did you put in?", "Try: “Put 10k in SIP”.");
-      return investPlan(t, amt, when);
+    const setVerb = SETV.test(t) && !SPEND.test(t) && !EARN.test(t) && !addVerb;
+    if (EARN.test(t) && !addVerb) return "income";
+    if (savingsHit || holdHit) {
+      if (setVerb) return "set";
+      if (addVerb || !SPEND.test(t) || (holdHit && /\b(bought|buy|purchased)\b/.test(t))) return "add";
     }
+    if (PROPERTY_WORDS.test(t) && (appData.real_estate || []).length && /\b(worth|value|valued|price|is now)\b/.test(t)) return "set";
+    if (EARN.test(t)) return "income";
+    return "spend";
+  }
 
-    if (EARN.test(t)) {
-      if (!amt) return info("How much came in?", "Try: “Salary 1.25 lakh came”.");
-      if (/\brefund\b/.test(t)) return refundPlan(t, raw, amt, when);
-      return incomeReceived(t, raw, amt, when);
-    }
+  /* ---------------- the check card: a draft you can change ---------------- */
+  const TYPE_LIST = [
+    ["spend", "Money went out"],
+    ["income", "Money came in"],
+    ["add", "Saved or invested"],
+    ["set", "It's now worth…"],
+    ["loan", "Loan: I now owe…"]
+  ];
+  const TYPE_LOOK = { spend: "out", income: "in", add: "invest", set: "update", loan: "owe" };
+  const SPEND_OPTS = (() => {
+    const seen = new Set(), out = [];
+    SPEND_CATS.forEach(([, cat, sub, label]) => { if (!seen.has(label)) { seen.add(label); out.push({ label, cat, sub }); } });
+    out.push({ label: "Other bills", cat: "Utility", sub: "" }, { label: "Something else", cat: "Misc", sub: "" });
+    return out;
+  })();
+  const INCOME_SOURCES = ["Salary", "Bonus", "Rent received", "Interest", "Dividend", "Gift", "Money received"];
+  const LOAN_KINDS = ["Home", "Car", "Personal", "Education", "Gold", "Business", "Other"];
+  const holdingById = (id) => investments().find((h) => String(h.id) === String(id));
+  const svKey = (h) => "sv:" + h.id;
+  const isWeighedGold = (h) => !!(h && GOLD() && GOLD().rate24() && GOLD().parseGold(h));
 
-    if (!amt) return info("Sorry, I didn't catch how much.", "Try saying it like: “Spent 500 on vegetables” or “Salary 1 lakh came”.");
-    const cat = SPEND_CATS.find(([re]) => re.test(t));
-    if (!cat) {
-      return ask("What was the " + money(amt) + " for?",
-        ASK_CATS.map(([label, c, sub]) => ({ label, plan: () => expensePlan(t, raw, amt, c, sub, label, when) })), true);
+  function draftFor(type, ctx, prev) {
+    const t = ctx.t || "";
+    const d = { type, amount: prev ? prev.amount : (ctx.amt || 0), when: prev ? prev.when : (ctx.when || 0), raw: ctx.raw || "", guessed: {} };
+    const sv = pickSavings(t);
+    if (type === "spend") {
+      const hit = SPEND_CATS.find(([re]) => re.test(t));
+      d.cat = hit ? hit[3] : (WITHDRAW.test(t) ? "Something else" : "");
+      d.from = /\b(credit card|card)\b/.test(t) ? "card" : /\bcash\b/.test(t) ? "cash" : (sv ? svKey(sv) : "none");
+      const at = t.match(/\b(?:at|from)\s+([a-z][a-z0-9&' -]{1,28}?)(?:\s+(?:for|on|with|by|using|today|yesterday)\b|$)/);
+      d.merchant = at && !/\b(bank|savings?|account)\b/.test(at[1]) ? titleCase(at[1].trim()) : "";
+    } else if (type === "income") {
+      d.source = /salary/.test(t) ? "Salary" : /bonus/.test(t) ? "Bonus" : /\brent\b/.test(t) ? "Rent received"
+        : /interest/.test(t) ? "Interest" : /dividend/.test(t) ? "Dividend" : /\bgift/.test(t) ? "Gift" : "Money received";
+      d.into = sv ? svKey(sv) : "none";
+    } else if (type === "add" || type === "set") {
+      d.target = "";
+      if (SAVINGS_WORDS.test(t) || /\bbank\b/.test(t)) d.target = sv ? "inv:" + sv.id : "new:Savings:Savings Account";
+      else if (type === "set" && PROPERTY_WORDS.test(t) && (appData.real_estate || []).length) {
+        const all = appData.real_estate, hit = all.filter((p) => nameHit(p.property, t));
+        const list = hit.length ? hit : all;
+        d.target = "re:" + list[0].id;
+        if (list.length > 1) d.guessed.target = true;
+      } else {
+        const hs = findHoldings(t);
+        if (hs.list.length) { d.target = "inv:" + hs.list[0].id; if (hs.list.length > 1) d.guessed.target = true; }
+        else if (hs.kind) d.target = "new:" + hs.kind.cat + ":" + hs.kind.label;
+      }
+      if (type === "add") d.from = defaultFrom(d, t);
+    } else if (type === "loan") {
+      const tm = t.match(LOAN_TYPES);
+      const kind = tm ? normLoanType(tm[1]) : null;
+      const loans = appData.loans || [];
+      const matches = kind ? loans.filter((l) => normLoanType(l.category) === kind) : loans;
+      const isNew = /\b(took|taken|take|new|started|applied)\b/.test(t) || /\bgot (a|an)\b/.test(t);
+      if (isNew || !matches.length) d.target = "newloan:" + (kind || "Other");
+      else { d.target = "loan:" + matches[0].id; if (matches.length > 1) d.guessed.target = true; }
     }
-    let sub = cat[2];
-    if (cat[1] === "Loan") sub = /home|house/.test(t) ? "Home Loan" : /personal/.test(t) ? "Personal Loan" : "";
-    return expensePlan(t, raw, amt, cat[1], sub, cat[3], when);
+    return d;
+  }
+  // Where money added to an investment comes from: your bank savings, unless it's going into savings itself
+  function defaultFrom(d, t) {
+    if (!d.target || /^new:Savings/.test(d.target)) return "none";
+    const tgt = d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
+    if (tgt && isSavingsCategory(tgt.category)) return "none";
+    const sv = savingsHoldings().find((h) => h !== tgt && nameHit(h.entity, t || "")) || savingsHoldings().find((h) => h !== tgt);
+    return sv ? svKey(sv) : "none";
+  }
+
+  function targetOptions(d) {
+    const sorted = investments().slice().sort((a, b) => (isSavingsCategory(b.category) ? 1 : 0) - (isSavingsCategory(a.category) ? 1 : 0));
+    const opts = sorted.map((h) => ({ v: "inv:" + h.id, group: isSavingsCategory(h.category) ? "Bank savings" : "Investments", label: (h.entity || "Unnamed") + " · " + money(lakhToRs(h.current_value_lakh)) }));
+    if (d.type === "set") (appData.real_estate || []).forEach((p) => opts.push({ v: "re:" + p.id, group: "Property", label: (p.property || "Property") + " · " + money(p.current_value) }));
+    opts.push({ v: "new:Savings:Savings Account", group: "Add new", label: "New bank savings account" });
+    if (d.target && d.target.startsWith("new:") && !/^new:Savings/.test(d.target)) opts.push({ v: d.target, group: "Add new", label: "New " + d.target.split(":").slice(2).join(":") });
+    INV_KINDS.forEach((k) => { const v = "new:" + k.cat + ":" + k.label; if (!opts.some((o) => o.v === v)) opts.push({ v, group: "Add new", label: "New " + k.label }); });
+    return opts;
+  }
+  function fromOptions(d) {
+    const tgtId = d.target && d.target.startsWith("inv:") ? d.target.slice(4) : null;
+    const opts = savingsHoldings().filter((h) => String(h.id) !== String(tgtId))
+      .map((h) => ({ v: svKey(h), label: (h.entity || "Savings") + " (" + money(lakhToRs(h.current_value_lakh)) + ")" }));
+    if (d.type === "spend") opts.push({ v: "card", label: "Credit card" }, { v: "cash", label: "Cash" }, { v: "none", label: "Somewhere else" });
+    else opts.push({ v: "none", label: d.type === "add" ? "Not from my bank (new money)" : "Not into a bank account I track" });
+    return opts;
+  }
+  function loanOptions() {
+    const opts = (appData.loans || []).map((l) => ({ v: "loan:" + l.id, group: "My loans", label: loanName(l) + " · owe " + money(l.outstanding) }));
+    LOAN_KINDS.forEach((k) => opts.push({ v: "newloan:" + k, group: "Add new", label: "New " + (k === "Other" ? "other loan" : k.toLowerCase() + " loan") }));
+    return opts;
+  }
+
+  // Turn a draft into a check card with its summary and what saving it does
+  function draftPlan(d) {
+    const amt = Math.max(0, Math.round(Number(d.amount) || 0));
+    const when = dateFromOffset(d.when);
+    const p = confirmPlan({ draft: d, look: TYPE_LOOK[d.type], label: (TYPE_LIST.find((x) => x[0] === d.type) || [, ""])[1], big: money(amt), amount: amt, blocked: "" });
+    const need = (msg) => { if (!p.blocked) p.blocked = msg; };
+    if (!(amt > 0)) need("Type the amount.");
+    const savingsMove = (sv, delta) => (sv ? arrow(lakhToRs(sv.current_value_lakh), lakhToRs(sv.current_value_lakh) + delta) : "");
+
+    if (d.type === "spend") {
+      const opt = SPEND_OPTS.find((o) => o.label === d.cat);
+      if (!opt) need("Pick what it was for.");
+      const sv = d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
+      const card = d.from === "card" ? "Credit Card" : d.from === "cash" ? "Cash" : "Bank";
+      if (sv) p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
+      if (!savingsHoldings().length && d.from === "none") p.note = "Tip: tell me your bank balance (“my savings is 50,000”) and I'll keep it up to date.";
+      p.title = opt ? (opt.label === "Loan EMI" ? "Paid loan EMI" : "Spent on " + opt.label.toLowerCase()) : "Spent";
+      p.apply = () => {
+        let sub = opt.sub;
+        if (opt.label === "Loan EMI") sub = /home|house/i.test(d.raw) ? "Home Loan" : /personal/i.test(d.raw) ? "Personal Loan" : "";
+        (appData.transactions || (appData.transactions = [])).push({
+          id: nextId(appData.transactions), date: isoDate(when), merchant: d.merchant || opt.label, amount: amt,
+          category: opt.cat, subcategory: sub, card, source_statement: "Simple mode", notes: d.raw
+        });
+        addToTaxonomy("category", opt.cat, "");
+        if (sub) addToTaxonomy("subcategory", sub, opt.cat);
+        moveSavings(sv, -amt);
+      };
+    } else if (d.type === "income") {
+      const sv = d.into && d.into.startsWith("sv:") ? holdingById(d.into.slice(3)) : null;
+      const source = d.source || "Money received";
+      if (sv) p.rows.push(["Goes into", sv.entity + " (" + savingsMove(sv, amt) + ")"]);
+      p.title = source + " came in";
+      p.apply = () => {
+        (appData.income_received || (appData.income_received = [])).push({
+          id: nextId(appData.income_received), date: isoDate(when), source, amount: amt, account: sv ? sv.entity : "", notes: d.raw
+        });
+        moveSavings(sv, amt);
+      };
+    } else if (d.type === "add" || d.type === "set") {
+      const isNew = d.target && d.target.startsWith("new:");
+      const h = d.target && d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
+      const prop = d.target && d.target.startsWith("re:") ? (appData.real_estate || []).find((x) => "re:" + x.id === d.target) : null;
+      const [, newCat, ...rest] = isNew ? d.target.split(":") : [];
+      const newLabel = isNew ? rest.join(":") : "";
+      const name = h ? h.entity : prop ? prop.property : newLabel;
+      if (!h && !prop && !isNew) need(d.type === "add" ? "Pick where the money went." : "Pick which one.");
+      if (isWeighedGold(h)) {
+        const g = GOLD().parseGold(h).grams;
+        need(d.type === "set"
+          ? h.entity + " is valued by weight (" + gtxt(g) + " × today's gold rate), so its value updates by itself. To change it, say “" + h.entity + " is 55 grams”."
+          : h.entity + " is counted in grams. Say it like “bought 10 g gold for 75,000” instead.");
+      }
+      const before = h ? lakhToRs(h.current_value_lakh) : prop ? Number(prop.current_value || 0) : 0;
+      const after = d.type === "add" ? before + amt : amt;
+      if (name) p.rows.push([isNew ? "New" : (d.type === "add" ? "Into" : "Which"), name + (isNew ? "" : " (" + arrow(before, after) + ")")]);
+      const sv = d.type === "add" && d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
+      if (sv) {
+        p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
+        if (h && !isSavingsCategory(h.category)) p.note = "You still own this money, so “I have” stays the same.";
+      }
+      if (d.type === "set" && !isNew && before !== after && name) p.note = (after > before ? "Up by " : "Down by ") + money(Math.abs(after - before)) + ".";
+      p.title = d.type === "add" ? "Added " + money(amt) + " to " + (name || "savings") : (name || "Balance") + " is now " + money(amt);
+      p.apply = () => {
+        if (h) {
+          h.current_value_lakh = rsToLakh(after);
+          if (d.type === "add" && !isSavingsCategory(h.category)) h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt);
+        } else if (prop) {
+          prop.current_value = after;
+        } else if (isNew) {
+          const savings = /^Savings$/i.test(newCat);
+          investments().push({ id: nextId(investments()), entity: newLabel, term: savings ? "Short Term" : "Long Term", category: newCat,
+            expiry: "", invested_lakh: savings ? "" : rsToLakh(amt), current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
+            realized_profit_lakh: 0, owner: "", client_id: "", policy_number: "", due_date: "", notes: "Added in Simple mode" });
+        }
+        moveSavings(sv, -amt);
+      };
+    } else if (d.type === "loan") {
+      const loans = appData.loans || (appData.loans = []);
+      const l = d.target && d.target.startsWith("loan:") ? loans.find((x) => "loan:" + x.id === d.target) : null;
+      const kind = d.target && d.target.startsWith("newloan:") ? d.target.slice(8) : null;
+      if (!l && !kind) need("Pick which loan.");
+      if (l) {
+        const b = Number(l.outstanding || 0);
+        p.rows.push(["Loan", loanName(l) + " (" + arrow(b, amt) + ")"]);
+        if (b > amt) p.note = "Nice! You paid off " + money(b - amt) + ".";
+        p.title = loanName(l) + " left is " + money(amt);
+      } else if (kind) {
+        const nm = kind === "Other" ? "Loan" : kind + " loan";
+        p.rows.push(["New loan", nm]);
+        p.title = "Added " + nm.toLowerCase() + " of " + money(amt);
+      }
+      p.apply = () => {
+        if (l) l.outstanding = amt;
+        else loans.push({ id: nextId(loans), category: kind, outstanding: amt, end_year: "", emi: "", notes: "Added in Simple mode" });
+      };
+    }
+    return p;
   }
 
   /* ---------------- plans ---------------- */
@@ -275,27 +460,6 @@
   }
   const moveSavings = (sv, delta) => { if (sv) sv.current_value_lakh = rsToLakh(lakhToRs(sv.current_value_lakh) + delta); };
 
-  function expensePlan(t, raw, amt, cat, sub, label, when) {
-    const src = fromSavings(t, amt, -1);
-    const at = t.match(/\b(?:at|from)\s+([a-z][a-z0-9&' -]{1,28}?)(?:\s+(?:for|on|with|by|using|today|yesterday)\b|$)/);
-    const merchant = at ? titleCase(at[1].trim()) : label;
-    const rows = [["For", label], ["When", whenLabel(when)]];
-    if (src.label) rows.push(["Paid from", src.label]);
-    return confirmPlan({
-      look: "out", label: "Money went out", big: money(amt), rows,
-      note: src.sv || src.card !== "Bank" ? "" : "Tip: tell me your bank balance (“my savings is 50,000”) and I'll keep it up to date.",
-      title: label === "Loan EMI" ? "Paid loan EMI" : "Spent on " + label.toLowerCase(), amount: amt,
-      apply: () => {
-        (appData.transactions || (appData.transactions = [])).push({
-          id: nextId(appData.transactions), date: isoDate(when), merchant, amount: amt,
-          category: cat, subcategory: sub, card: src.card, source_statement: "Simple mode", notes: raw
-        });
-        addToTaxonomy("category", cat, "");
-        if (sub) addToTaxonomy("subcategory", sub, cat);
-        moveSavings(src.sv, -amt);
-      }
-    });
-  }
   function refundPlan(t, raw, amt, when) {
     const src = fromSavings(t, amt, +1);
     const rows = [["What", "Refund"], ["When", whenLabel(when)]];
@@ -310,124 +474,7 @@
       }
     });
   }
-  function incomeReceived(t, raw, amt, when) {
-    const source = /salary/.test(t) ? "Salary" : /bonus/.test(t) ? "Bonus" : /\brent\b/.test(t) ? "Rent received"
-      : /interest/.test(t) ? "Interest" : /dividend/.test(t) ? "Dividend" : "Money received";
-    const src = fromSavings(t, amt, +1);
-    const rows = [["What", source], ["When", whenLabel(when)], ["Goes to", src.label || "Not linked to a bank account yet"]];
-    return confirmPlan({
-      look: "in", label: "Money came in", big: money(amt), rows, title: source + " came in", amount: amt,
-      apply: () => {
-        (appData.income_received || (appData.income_received = [])).push({
-          id: nextId(appData.income_received), date: isoDate(when), source, amount: amt,
-          account: src.sv ? src.sv.entity : "", notes: raw
-        });
-        moveSavings(src.sv, amt);
-      }
-    });
-  }
-  function investPlan(t, amt, when) {
-    const hs = findHoldings(t);
-    if (hs.list.length > 1) {
-      const opts = hs.list.slice(0, 6).map((h) => ({ label: h.entity, plan: () => addToHolding(h, t, amt, when) }));
-      if (hs.kind) opts.push({ label: "A new " + hs.kind.label, plan: () => newHolding(hs.kind, t, amt) });
-      return ask("Which one did you put " + money(amt) + " in?", opts);
-    }
-    if (hs.list.length === 1) return addToHolding(hs.list[0], t, amt, when);
-    return newHolding(hs.kind || { label: "Investment", cat: "Equity" }, t, amt);
-  }
-  function addToHolding(h, t, amt, when) {
-    if (GOLD() && GOLD().parseGold(h)) return info("Your gold is counted in grams", "Tell me the grams too, like “bought 10 g gold for 75,000”.");
-    const src = fromSavings(t, amt, -1);
-    const b = lakhToRs(h.current_value_lakh);
-    const rows = [["Into", h.entity], ["Value", arrow(b, b + amt)], ["When", whenLabel(when)]];
-    if (src.label) rows.push(["Paid from", src.label]);
-    return confirmPlan({
-      look: "invest", label: "Investment", big: money(amt), rows,
-      note: src.sv ? "You still own this money, so “I have” stays the same." : "",
-      title: "Put " + money(amt) + " in " + h.entity, amount: amt,
-      apply: () => {
-        h.current_value_lakh = rsToLakh(b + amt);
-        h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt);
-        moveSavings(src.sv, -amt);
-      }
-    });
-  }
-  function newHolding(kind, t, amt) {
-    const src = fromSavings(t, amt, -1);
-    const rows = [["New investment", kind.label], ["Value", money(amt)]];
-    if (src.label) rows.push(["Paid from", src.label]);
-    return confirmPlan({
-      look: "invest", label: "New investment", big: money(amt), rows, title: "Added " + kind.label, amount: amt,
-      apply: () => {
-        investments().push({ id: nextId(investments()), entity: kind.label, term: "Long Term", category: kind.cat,
-          expiry: "", invested_lakh: rsToLakh(amt), current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
-          realized_profit_lakh: 0, owner: "", client_id: "", policy_number: "", due_date: "", notes: "Added in Simple mode" });
-        moveSavings(src.sv, -amt);
-      }
-    });
-  }
-  function setHolding(h, amt) {
-    const gp = GOLD() && GOLD().rate24() && GOLD().parseGold(h);
-    if (gp) return info(h.entity + " is valued by weight", "It's " + gtxt(gp.grams) + " × today's gold rate, so its value updates by itself. To change it, tell me the grams, like “" + h.entity + " is 55 grams”.");
-    const b = lakhToRs(h.current_value_lakh);
-    return confirmPlan({
-      look: "update", label: "Update " + h.entity, big: money(amt),
-      rows: [["What", h.entity], ["Before", pair(b, amt)[0]], ["Now", pair(b, amt)[1]]],
-      note: amt > b ? "Up by " + money(amt - b) + "." : amt < b ? "Down by " + money(b - amt) + "." : "",
-      title: h.entity + " is now " + money(amt), amount: amt,
-      apply: () => { h.current_value_lakh = rsToLakh(amt); }
-    });
-  }
-  function newSavings(amt) {
-    return confirmPlan({
-      look: "update", label: "Add your bank savings", big: money(amt),
-      rows: [["New account", "Bank savings"], ["Balance", money(amt)]],
-      note: "From now on, money in and out will update this balance.",
-      title: "Bank savings is " + money(amt), amount: amt,
-      apply: () => {
-        investments().push({ id: nextId(investments()), entity: "Savings Account", term: "Short Term", category: "Savings",
-          expiry: "", invested_lakh: "", current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
-          realized_profit_lakh: 0, owner: "", client_id: "", policy_number: "", due_date: "", notes: "Added in Simple mode" });
-      }
-    });
-  }
-  function setProperty(p, amt) {
-    const b = Number(p.current_value || 0);
-    return confirmPlan({
-      look: "update", label: "Update " + p.property, big: money(amt),
-      rows: [["Property", p.property], ["Before", pair(b, amt)[0]], ["Now", pair(b, amt)[1]]],
-      title: p.property + " is worth " + money(amt), amount: amt,
-      apply: () => { p.current_value = amt; }
-    });
-  }
-  function loanPlan(t, amt) {
-    const tm = t.match(LOAN_TYPES);
-    const type = tm ? normLoanType(tm[1]) : null;
-    const loans = appData.loans || (appData.loans = []);
-    const isNew = /\b(took|taken|take|new|started|applied)\b/.test(t) || /\bgot (a|an)\b/.test(t);
-    const matches = type ? loans.filter((l) => normLoanType(l.category) === type) : loans;
-    if (isNew || !matches.length) {
-      const name = type ? type + " loan" : "Loan";
-      return confirmPlan({
-        look: "owe", label: "New loan", big: money(amt), rows: [["Loan", name], ["You owe", money(amt)]],
-        title: "Added " + name.toLowerCase() + " of " + money(amt), amount: amt,
-        apply: () => { loans.push({ id: nextId(loans), category: type || "Other", outstanding: amt, end_year: "", emi: "", notes: "Added in Simple mode" }); }
-      });
-    }
-    if (matches.length > 1) return ask("Which loan?", matches.map((l) => ({ label: loanName(l) + " · " + money(l.outstanding), plan: () => loanUpdate(l, amt) })));
-    return loanUpdate(matches[0], amt);
-  }
-  function loanUpdate(l, amt) {
-    const b = Number(l.outstanding || 0);
-    return confirmPlan({
-      look: "update", label: "Update your " + loanName(l).toLowerCase(), big: money(amt),
-      rows: [["Loan", loanName(l)], ["Before", pair(b, amt)[0]], ["Now", pair(b, amt)[1]]],
-      note: b > amt ? "Nice! You paid off " + money(b - amt) + "." : "",
-      title: loanName(l) + " left is " + money(amt), amount: amt,
-      apply: () => { l.outstanding = amt; }
-    });
-  }
+
   function contributionPlan(h, yearly) {
     const before = lakhToRs(h.annual_contribution_lakh);
     const rows = [["Investment", h.entity], ["You add", money(yearly / 12) + " a month"], ["That's", money(yearly) + " a year"]];
@@ -877,19 +924,82 @@
     return `<p class="s-muted s-gold-note">Gold rate ${esc(exact(s.rate24))}/g (24K) · ${esc(exact(s.rate22))}/g (22K)${s.manual ? " · your rate" : " · today's price + " + esc(String(s.duty)) + "% duty"}</p>`;
   }
   function showPlan(plan) { S.plan = plan; renderSheet(); }
-  function renderSheet() {
+  // One dropdown. opts: [{ v, label }]; a placeholder shows until something is picked.
+  function selectHtml(name, opts, value, placeholder) {
+    const has = opts.some((o) => o.v === value);
+    return `<select data-field="${name}" id="s-f-${name}">` +
+      (placeholder ? `<option value=""${has ? "" : " selected"} disabled>${esc(placeholder)}</option>` : "") +
+      opts.map((o, i) => {
+        const prev = i ? opts[i - 1].group : undefined;
+        const head = o.group !== prev ? (prev ? "</optgroup>" : "") + (o.group ? `<optgroup label="${esc(o.group)}">` : "") : "";
+        return head + `<option value="${esc(o.v)}"${o.v === value ? " selected" : ""}>${esc(o.label)}</option>`;
+      }).join("") + (opts.length && opts[opts.length - 1].group ? "</optgroup>" : "") + "</select>";
+  }
+  function fieldHtml(label, name, control, guessed) {
+    return `<div class="s-f${guessed ? " s-guess" : ""}"><label for="s-f-${name}">${esc(label)}${guessed ? ' <em>I guessed, please check</em>' : ""}</label>${control}</div>`;
+  }
+  // The check card: what Vault understood, with every part changeable
+  function draftFormHtml(p) {
+    const d = p.draft;
+    const g = d.guessed || {};
+    const f = [];
+    f.push(fieldHtml("Amount (₹)", "amount", `<input data-field="amount" id="s-f-amount" type="text" inputmode="decimal" autocomplete="off" value="${p.amount ? Number(p.amount).toLocaleString("en-IN") : ""}" placeholder="e.g. 500 or 1.5 lakh">`));
+    if (d.type === "spend") {
+      f.push(fieldHtml("What for", "cat", selectHtml("cat", SPEND_OPTS.map((o) => ({ v: o.label, label: o.label })), d.cat, "Pick one")));
+      f.push(fieldHtml("Paid from", "from", selectHtml("from", fromOptions(d), d.from)));
+    } else if (d.type === "income") {
+      f.push(fieldHtml("What", "source", selectHtml("source", INCOME_SOURCES.map((x) => ({ v: x, label: x })), d.source)));
+      f.push(fieldHtml("Goes into", "into", selectHtml("into", fromOptions(d), d.into)));
+    } else if (d.type === "add") {
+      f.push(fieldHtml("Into", "target", selectHtml("target", targetOptions(d), d.target, "Pick one"), g.target));
+      f.push(fieldHtml("Paid from", "from", selectHtml("from", fromOptions(d), d.from)));
+    } else if (d.type === "set") {
+      f.push(fieldHtml("Which one", "target", selectHtml("target", targetOptions(d), d.target, "Pick one"), g.target));
+    } else if (d.type === "loan") {
+      f.push(fieldHtml("Which loan", "target", selectHtml("target", loanOptions(), d.target, "Pick one"), g.target));
+    }
+    if (d.type === "spend" || d.type === "income" || d.type === "add") {
+      f.push(fieldHtml("When", "when", selectHtml("when", [{ v: "0", label: "Today" }, { v: "1", label: "Yesterday" }, { v: "2", label: "2 days ago" }], String(d.when || 0))));
+    }
+    return `<div class="s-form">${f.join("")}</div>`;
+  }
+  function summaryHtml(p) {
+    return `<div class="s-rows">${p.rows.map(([k, v]) => `<div class="s-kv"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
+        ${p.note ? `<div class="s-note">${esc(p.note)}</div>` : ""}
+        ${p.blocked ? `<div class="s-blocked" role="status">${esc(p.blocked)}</div>` : ""}`;
+  }
+  // Amount typed: refresh the numbers in place, so the box keeps focus and the next tap on Save works
+  function refreshSummary() {
+    const wrap = root.querySelector("#s-sheet"), p = S.plan;
+    if (!p || p.kind !== "confirm") return;
+    const lk = LOOK[p.look] || LOOK.update;
+    const big = wrap.querySelector(".s-big"), sum = wrap.querySelector(".s-sum"), btn = wrap.querySelector('[data-act="save"]');
+    if (big) { big.className = "s-big c-" + lk.cls; big.textContent = lk.pre + p.big; }
+    if (sum) sum.innerHTML = summaryHtml(p);
+    if (btn) btn.disabled = !!p.blocked;
+  }
+  let sheetBusy = false;
+  function renderSheet(focusField) {
+    if (sheetBusy) return;
+    sheetBusy = true;
+    try { drawSheet(focusField); } finally { sheetBusy = false; }
+  }
+  function drawSheet(focusField) {
     const wrap = root.querySelector("#s-sheet");
     const p = S.plan;
     if (!p) { wrap.hidden = true; wrap.innerHTML = ""; return; }
     let body = "";
     if (p.kind === "confirm") {
       const lk = LOOK[p.look] || LOOK.update;
+      const typeOpts = TYPE_LIST.map(([v, label]) => ({ v, label }));
+      if (!p.draft) typeOpts.unshift({ v: "special", label: p.label });
       body = `
-        <div class="s-check-head"><div class="s-badge ${lk.cls}" aria-hidden="true">${lk.sign}</div><h2 id="s-sheet-title">${esc(p.label)}</h2></div>
+        <div class="s-check-head"><div class="s-badge ${lk.cls}" aria-hidden="true">${lk.sign}</div>
+          <div class="s-typepick"><label id="s-sheet-title" for="s-f-type">What is it?</label>${selectHtml("type", typeOpts, p.draft ? p.draft.type : "special")}</div></div>
         <div class="s-big c-${lk.cls}">${esc(lk.pre + p.big)}</div>
-        <div class="s-rows">${p.rows.map(([k, v]) => `<div class="s-kv"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
-        ${p.note ? `<div class="s-note">${esc(p.note)}</div>` : ""}
-        <button type="button" class="s-btn s-btn-main" data-act="save">Yes, save it</button>
+        ${p.draft ? draftFormHtml(p) : ""}
+        <div class="s-sum">${summaryHtml(p)}</div>
+        <button type="button" class="s-btn s-btn-main" data-act="save"${p.blocked ? " disabled" : ""}>Yes, save it</button>
         <button type="button" class="s-btn s-btn-ghost" data-act="change">No, let me change it</button>`;
     } else if (p.kind === "ask") {
       body = `
@@ -912,8 +1022,47 @@
     wrap.innerHTML = `<div class="s-sheet" role="dialog" aria-modal="true" aria-labelledby="s-sheet-title">
       ${p.heard ? `<div class="s-heard">You said: “${esc(p.heard)}”</div>` : ""}${body}</div>`;
     wrap.hidden = false;
-    const first = wrap.querySelector("button");
+    const focusEl = focusField ? wrap.querySelector(`[data-field="${focusField}"]`) : null;
+    const first = focusEl || wrap.querySelector("select, button");
     if (first) first.focus({ preventScroll: true });
+  }
+  // A dropdown or the amount changed: rebuild the card from the updated draft
+  function onFieldChange(e) {
+    const el = e.target.closest("#s-sheet [data-field]");
+    if (sheetBusy || !el || !S.plan || S.plan.kind !== "confirm") return;
+    const f = el.dataset.field, v = el.value;
+    if (f === "amount") {
+      // handled as you type (onAmountInput); a change on blur only matters if it differs
+      if (!S.plan.draft || (parseAmount(String(v).toLowerCase()) || 0) === (S.plan.draft.amount || 0)) return;
+    }
+    const ctx = S.plan.ctx || { t: normalize(S.plan.heard || ""), raw: S.plan.heard || "", amt: S.plan.amount || 0, when: 0 };
+    let d;
+    if (f === "type") {
+      if (v === "special" || (S.plan.draft && S.plan.draft.type === v)) return;
+      d = draftFor(v, ctx, S.plan.draft || { amount: Math.round(Number(S.plan.amount) || ctx.amt || 0), when: ctx.when || 0 });
+    } else {
+      if (!S.plan.draft) return;
+      d = Object.assign({}, S.plan.draft, { guessed: Object.assign({}, S.plan.draft.guessed) });
+      if (f === "amount") d.amount = parseAmount(String(v).toLowerCase()) || 0;
+      else if (f === "when") d.when = Number(v) || 0;
+      else { d[f] = v; d.guessed[f] = false; }
+      if (f === "target" && d.type === "add") d.from = defaultFrom(d, ctx.t);
+    }
+    const next = draftPlan(d);
+    next.heard = S.plan.heard;
+    next.ctx = ctx;
+    S.plan = next;
+    renderSheet(f);
+  }
+  function onAmountInput(e) {
+    const el = e.target.closest('#s-sheet [data-field="amount"]');
+    if (sheetBusy || !el || !S.plan || !S.plan.draft) return;
+    const d = Object.assign({}, S.plan.draft, { amount: parseAmount(String(el.value).toLowerCase()) || 0 });
+    const next = draftPlan(d);
+    next.heard = S.plan.heard;
+    next.ctx = S.plan.ctx;
+    S.plan = next;
+    refreshSummary();
   }
   function renderListening() {
     const el = root.querySelector("#s-listen");
@@ -954,7 +1103,7 @@
     else if (act === "mic") startVoice();
     else if (act === "stop") stopVoice(false);
     else if (act === "cancel-voice") stopVoice(true);
-    else if (act === "save" && S.plan && S.plan.kind === "confirm") commit(S.plan);
+    else if (act === "save" && S.plan && S.plan.kind === "confirm" && !S.plan.blocked) commit(S.plan);
     else if (act === "change") {
       const heard = S.plan ? S.plan.heard : "";
       S.plan = null; renderSheet();
@@ -964,7 +1113,7 @@
     else if (act === "opt" && S.plan && S.plan.options) {
       const o = S.plan.options[Number(b.dataset.i)];
       const heard = S.plan.heard;
-      if (o) { const next = o.plan(); next.heard = heard; showPlan(next); }
+      if (o) { const next = o.plan(); next.heard = heard; next.ctx = S.plan.ctx; showPlan(next); }
     } else if (act === "undo") { root.querySelector("#s-toast").hidden = true; undo(); }
     else if (act === "list") { S.view = S.view === "list" ? "home" : "list"; renderMain(); root.querySelector("#s-main").scrollTop = 0; }
     else if (act === "say") {
@@ -981,6 +1130,11 @@
     }
   }
   function onKey(e) {
+    if (e.key === "Enter" && e.target.matches && e.target.matches('#s-sheet [data-field="amount"]')) {
+      e.preventDefault();
+      if (S.plan && S.plan.kind === "confirm" && !S.plan.blocked) commit(S.plan);
+      return;
+    }
     if (e.key !== "Escape") return;
     if (S.listening) stopVoice(true);
     else if (S.plan) { S.plan = null; renderSheet(); }
@@ -1013,6 +1167,8 @@
     if (!root) return;
     root.addEventListener("click", onClick);
     root.addEventListener("keydown", onKey);
+    root.addEventListener("change", onFieldChange);
+    root.addEventListener("input", onAmountInput);
     ["btn-simple-mode", "btn-simple-mode-mobile"].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.addEventListener("click", () => enterSimple(false));
@@ -1021,7 +1177,7 @@
   }
 
   // Exposed for tests and for the detailed app
-  window.VaultSimple = { understand, parseAmount, enter: enterSimple, exit: exitSimple, handle, commit, undo, state: S,
+  window.VaultSimple = { understand, parseAmount, guessType: (x) => guessType(normalize(x)), enter: enterSimple, exit: exitSimple, handle, commit, undo, state: S,
     refresh: () => { if (root && root.firstChild && document.body.classList.contains("simple-mode")) renderMain(); } };
   document.addEventListener("DOMContentLoaded", init);
 })();

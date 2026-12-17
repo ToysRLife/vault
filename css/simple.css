@@ -179,3 +179,20 @@ body.simple-mode .app-main { display: none !important; }
 #gold-card .gold-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 #gold-card .gold-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
 #gold-card .gold-field input { width: 170px; }
+
+/* Check card: every part is a dropdown you can change */
+.s-typepick { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.s-typepick label { font-size: 12px; font-weight: 700; color: var(--s-muted); }
+#simple-app .s-typepick select { font-size: 17px; font-weight: 800; }
+.s-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.s-f { display: flex; flex-direction: column; gap: 4px; }
+.s-f label { font-size: 13px; font-weight: 700; color: var(--s-muted); }
+.s-f label em { font-style: normal; color: #8A5A00; }
+#simple-app .s-sheet select, #simple-app .s-sheet input[type="text"] {
+  width: 100%; min-height: 48px; border: 2px solid var(--s-edge); border-radius: 12px;
+  background: #fff; padding: 0 12px; font-size: 16px; color: var(--s-ink);
+}
+#simple-app .s-sheet select:focus-visible, #simple-app .s-sheet input[type="text"]:focus-visible { border-color: var(--s-in); outline: none; box-shadow: 0 0 0 3px var(--s-in-bg); }
+.s-f.s-guess select { border-color: #E3A008; background: #FFF8E1; }
+.s-blocked { background: var(--s-out-bg); color: #8A3409; border-radius: 14px; padding: 12px 14px; font-weight: 700; font-size: 15px; }
+#simple-app .s-btn-main:disabled { opacity: .45; cursor: not-allowed; }
