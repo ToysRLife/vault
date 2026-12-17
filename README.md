@@ -122,13 +122,14 @@ Type or tap the mic (voice uses your browser's speech-to-text; English, India) a
 |---|---|
 | "Spent 500 on vegetables" · "Paid 1200 for petrol by card" | Adds a transaction (Grocery › Vegetables, Fuel › Petrol…); money paid from the bank comes off your Savings balance |
 | "Salary 1.25 lakh came" · "Got 5k bonus" | Logs it under **Money Received** (Income tab) and adds it to Savings |
-| "Put 10k in SIP" · "Bought gold for 50k" | Adds to that holding and takes it out of Savings |
+| "Put 10k in SIP" · "Add 10 lakh to NPS" · "Bought gold for 50k" | Adds to that holding and takes it out of Savings |
+| "Add 10 lakh to savings account" · "Deposit 20000 in bank" | Adds to your Savings balance (new money, nothing else changes) |
 | "My savings is 1.5 lakh" · "Gold is now 6.5 lakh" · "House is worth 40 lakh" | Updates that balance (creates a Savings account if you have none) |
 | "Home loan left is 18 lakh" · "Took a car loan of 5 lakh" | Updates or adds the loan |
 | "My PF is 12,500 a month" · "Salary is 1 lakh per month" | Updates the Annual Contribution / monthly income used by the Future tab |
 | "How much did I spend on food this month?" · "How much do I owe?" · "Can I buy a 50k phone?" | Answers from your data |
 
-If something is missing it asks one question with tap buttons. Nothing is saved until you tap **Yes, save it**, and every save has **Undo**. The rules are plain JavaScript in `js/simple.js` — no AI, no server. In Chrome and Edge, the browser's speech-to-text may send audio to the browser maker's speech service; typing never leaves your device.
+After every sentence Vault shows a **check card** with its best guess, and every part is a dropdown you can change: **What is it?** (Money went out · Money came in · Saved or invested · It's now worth… · Loan), the amount, which holding or category, which account it was paid from, and when. If Vault guessed a holding it highlights it in amber so you can check; if something is still missing (say, what a payment was for), the card says so and **Yes, save it** waits until you pick it. Every save has **Undo**. The rules are plain JavaScript in `js/simple.js` — no AI, no server. In Chrome and Edge, the browser's speech-to-text may send audio to the browser maker's speech service; typing never leaves your device.
 
 ## Gold by Weight
 
