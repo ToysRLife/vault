@@ -1975,3 +1975,17 @@ input:focus, select:focus, textarea:focus {
 .fi-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; min-height: 38px; }
 .fi-inline input { width: 16px; height: 16px; accent-color: var(--accent); }
 .fi-settings input:disabled { opacity: .5; }
+
+/* Settings → Investment categories */
+.inv-cat-table { table-layout: auto; }
+.inv-cat-table th, .inv-cat-table td { white-space: normal; vertical-align: top; padding-left: 8px; padding-right: 8px; }
+.inv-cat-table input, .inv-cat-table select { width: 100%; min-width: 0; }
+.inv-cat-table td:first-child { min-width: 130px; }
+.inv-cat-table input.num { width: 78px; }
+.inv-cat-table td:nth-child(4) { min-width: 180px; max-width: 240px; }
+.inv-cat-table td:nth-child(5) { min-width: 110px; }
+.inv-cat-table td:nth-child(7) input.num { width: 150px; }
+.inv-cat-table select { min-width: 150px; }
+.inv-cat-table tfoot td { padding-top: 10px; border-top: 1px solid var(--border); }
+.inv-cat-unlisted { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.inv-cat-unlisted span { display: inline-flex; gap: 6px; align-items: center; }
