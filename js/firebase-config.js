@@ -17,3 +17,6 @@ window.VAULT_FIREBASE_CONFIG = {
   messagingSenderId: "1065082244977",
   appId: "1:1065082244977:web:e09b06fe3b5b70797d70d0"
 };
+
+// Vault's owner: the only account that can open admin/ (must match firestore.rules)
+window.VAULT_ADMIN_EMAIL = "chetanchauhan14@gmail.com";
