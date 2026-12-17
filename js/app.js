@@ -1261,6 +1261,7 @@ function classifyLiquidity(name) {
 
 /* -------------------- FI card -------------------- */
 function renderFIPanel(fi) {
+  renderFIChange();
   const setIf = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
   const ageP = (y) => (ageIn(y) == null ? "" : ` (age ${ageIn(y)})`);
   const bar = $("#fi-progress-bar");
@@ -1315,10 +1316,18 @@ function renderFIPanel(fi) {
       planEl.querySelectorAll("[data-fi-fix]").forEach(btn => btn.addEventListener("click", () => {
         const f = fx.fixes[Number(btn.dataset.fiFix)];
         if (!f || !f.apply) return;
-        appData.assumptions = Object.assign({}, appData.assumptions, f.apply);
+        const key = Object.keys(f.apply)[0];
+        const lbl = FI_FIX_LABELS[key] || { name: key, show: (v) => String(v) };
+        const had = Object.prototype.hasOwnProperty.call(appData.assumptions || {}, key);
+        const change = {
+          key, had, from: had ? appData.assumptions[key] : null, to: f.apply[key],
+          name: lbl.name, fromText: lbl.show(had ? appData.assumptions[key] : undefined), toText: lbl.show(f.apply[key]),
+          on: new Date().toISOString().slice(0, 10)
+        };
+        appData.assumptions = Object.assign({}, appData.assumptions, f.apply, { fi_last_change: change });
         saveAll();
         renderAll();
-        toast("Saved. Your plan now uses this change; you can undo it under “How this is worked out”.");
+        toast(`Changed “${change.name}” to “${change.toText}”. Undo it on the FI card if you like.`);
       }));
     } else if (fi.planShort) {
       const s = fi.planShort;
@@ -1429,8 +1438,9 @@ function renderFIDetails(fi) {
     <div class="fi-settings fi-tax-settings">
       <label class="fi-inline"><input type="checkbox" id="fi-tax-on"> Include tax</label>
       <label class="fi-inline"><input type="checkbox" id="fi-tax-indexed"> Tax limits rise with inflation</label>
-      <label class="field">Your tax rate while working (%) <input type="number" id="fi-tax-work-rate" min="0" max="45" step="1"></label>
+      <label class="field">Tax rate on FD &amp; savings interest while you work (%) <input type="number" id="fi-tax-work-rate" min="0" max="45" step="1"></label>
     </div>
+    <p class="muted small fi-tax-note">While you work, Vault doesn't sell anything, so there's no tax on gains then. But FD and savings interest is taxed every year at your slab rate, even if you leave it where it is, and that tax slows how fast they grow. Use your top rate: 30% for income above ₹24L a year, or about 34% above ₹50L (10% surcharge). Equity isn't taxed until you sell it.</p>
     ${incomes.length ? `<div class="fi-checks"><div class="fi-checks-title">Stops when I stop working</div>${incomes.map(s => `<label><input type="checkbox" data-fi-work="${escapeHtml(String(s.id))}"${isWorkIncome(s) ? " checked" : ""}> ${escapeHtml(s.name || "")} <span class="muted">${fmtINR(effectiveAnnual(s))} a year, until ${s.end_year || "—"}</span></label>`).join("")}</div>` : ""}
     ${props.length ? `<div class="fi-checks"><div class="fi-checks-title">Property I'd sell to pay for living</div>${props.map(p => `<label><input type="checkbox" data-fi-prop="${escapeHtml(String(p.id))}"${propertyForFI(p) ? " checked" : ""}> ${escapeHtml(p.property || "Property")} <span class="muted">${fmtINR(p.current_value)}</span></label>`).join("")}</div>` : ""}`;
   const lo = body.querySelector("#fi-leftover");
@@ -2717,6 +2727,47 @@ function fiFixes(fi) {
     }
   }
   return { tryStop, short, work, drivers, fixes };
+}
+
+// The settings a "Use this" button can change: their names as you see them, and how to show a value
+const FI_FIX_LABELS = {
+  leftover: { name: "Money left over each year, before you stop", show: (v) => (v === "savings" ? "Add to my savings" : "Treat as spent") },
+  withdraw_order: { name: "Spend first, when income falls short", show: (v) => ({ fd_first: "FD & savings first", equity_first: "Equity first" }[v] || "A bit of everything (in proportion)") },
+  rebalance_year: { name: "Year your equity moves to FD (Future tab)", show: (v) => String(Number(v) || 2049) },
+  years: { name: "Years to project (Future tab)", show: (v) => { const n = Number(v) || 40; return `${n} years, until ${new Date().getFullYear() + n}`; } },
+  fi_property_use: {
+    name: "Property I'd sell to pay for living",
+    show: (v) => {
+      const o = v || {};
+      const sold = (appData.real_estate || []).filter(p => (o[String(p.id)] === true || o[String(p.id)] === false ? o[String(p.id)] : SELLABLE_PROPERTY_RE.test(p.property || "")));
+      return sold.length ? sold.map(p => p.property || "Property").join(", ") : "None";
+    }
+  }
+};
+// The note under the FI card after a "Use this": what changed, from what, with Undo and Keep
+function renderFIChange() {
+  const el = $("#fi-change");
+  if (!el) return;
+  const A = appData.assumptions || {};
+  const c = A.fi_last_change;
+  const current = c && c.key && JSON.stringify(A[c.key]) === JSON.stringify(c.to);
+  if (!current) { el.hidden = true; el.innerHTML = ""; return; }
+  const d = c.on ? new Date(c.on + "T00:00:00") : null;
+  const when = d && !isNaN(d) ? ` on ${d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "";
+  el.hidden = false;
+  el.innerHTML = `<span><b>You changed this from the FI card${when}:</b> ${escapeHtml(c.name)}, from “${escapeHtml(c.fromText)}” to <b>“${escapeHtml(c.toText)}”</b>.</span>
+    <span class="fi-change-actions"><button type="button" class="btn btn-sm" data-fi-undo>Undo</button><button type="button" class="btn btn-sm ghost" data-fi-keep>Keep it</button></span>`;
+  const clear = (undo) => {
+    const next = Object.assign({}, appData.assumptions);
+    if (undo) { if (c.had) next[c.key] = c.from; else delete next[c.key]; }
+    delete next.fi_last_change;
+    appData.assumptions = next;
+    saveAll();
+    renderAll();
+    if (undo) toast(`Undone: “${c.name}” is back to “${c.fromText}”.`);
+  };
+  el.querySelector("[data-fi-undo]").addEventListener("click", () => clear(true));
+  el.querySelector("[data-fi-keep]").addEventListener("click", () => clear(false));
 }
 
 // The "why" box on the FI card when there's no FI year

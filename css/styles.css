@@ -1940,6 +1940,11 @@ input:focus, select:focus, textarea:focus {
 .fi-fix-list li em { display: block; font-style: normal; font-size: 12px; opacity: .8; }
 .fi-fix-list li b { white-space: nowrap; }
 .fi-fix-none { margin: 8px 0 0; }
+.fi-change { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--success-faint); font-size: 13px; line-height: 1.5; color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.fi-change[hidden] { display: none; }
+.fi-change b { color: var(--text); }
+.fi-change-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.fi-tax-note { margin: 6px 0 0; }
 @media (max-width: 640px) {
   .fi-fix-list li { grid-template-columns: 1fr auto; }
   .fi-fix-list li .btn, .fi-fix-list li i { grid-column: 1 / -1; justify-self: start; }
