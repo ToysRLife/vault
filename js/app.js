@@ -1278,7 +1278,7 @@ function renderFIPanel(fi) {
   }
   const A = appData.assumptions || {};
   const infl = (Number(A.inflation_pct) || 6) / 100;
-  setIf("#fi-sub", `Worked out from your Future tab, year by year, until ${fi.end}${ageP(fi.end)}`);
+  setIf("#fi-sub", `Worked out from your Future tab, year by year, until ${fi.end}${ageP(fi.end)}${fi.tax && fi.tax.on ? ", after tax" : ", before tax"}`);
 
   setIf("#fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
   setIf("#fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now");
@@ -1335,7 +1335,7 @@ function renderFIDetails(fi) {
   const li = (n, v) => `<li><span>${escapeHtml(n)}</span><b>${fmtINR(v)}</b></li>`;
   const work = incomes.filter(isWorkIncome);
 
-  let usableHtml = "", lockedHtml = "", expenseHtml = "", howHtml = "";
+  let usableHtml = "", lockedHtml = "", expenseHtml = "", howHtml = "", taxHtml = "";
   if (fi) {
     const usable = inv.filter(s => segRole(s) === "liquid" && Number(s.current_balance) > 0).map(s => li(s.name, Number(s.current_balance)));
     const propSeg = inv.find(s => segRole(s) === "property");
@@ -1367,6 +1367,35 @@ function renderFIDetails(fi) {
       <div class="table-scroll"><table class="fi-how-table"><thead><tr><th>Expense</th><th class="num">This year</th><th class="num">Grows</th><th class="num">Until</th></tr></thead>
       <tbody>${expenses.map(s => `<tr><td>${escapeHtml(s.name || "")}</td><td class="num">${fmtINR(effectiveAnnual(s))}</td><td class="num">${Number(s.yoy_growth_pct || 0)}% a year</td><td class="num">${s.end_year || "—"}${ageP(Number(s.end_year))}</td></tr>`).join("")}</tbody></table></div>
       <p class="muted small">Each expense grows at its own rate and stops after its last year, so rent, EMIs and school fees drop out when they end. Income that isn't from work keeps coming for its own years${incomes.filter(s => !isWorkIncome(s)).length ? " (" + names(incomes.filter(s => !isWorkIncome(s))) + ")" : ""}.</p>`;
+    const tx = fi.tax || taxSettings();
+    const gainLines = [];
+    inv.forEach(s => {
+      const role = segRole(s);
+      if (role !== "liquid" || !/\bequity\b|gold|business|other investments/i.test(s.name || "")) return;
+      const src = holdingSourceFor(s);
+      const rowsH = src && src.rows ? src.rows : [];
+      const value = rowsH.reduce((t, r) => t + Number(r.current_value_lakh || 0) * 1e5, 0);
+      const paid = rowsH.reduce((t, r) => t + (hasValue(r.invested_lakh) && Number(r.invested_lakh) > 0 ? Number(r.invested_lakh) * 1e5 : Number(r.current_value_lakh || 0) * 1e5), 0);
+      if (value > 0) gainLines.push(li(s.name + ": paid " + fmtINR(paid) + ", worth " + fmtINR(value), value - paid));
+    });
+    const soldProps = props.filter(propertyForFI);
+    if (soldProps.length) {
+      const value = soldProps.reduce((t, x) => t + Number(x.current_value || 0), 0);
+      const paid = soldProps.reduce((t, x) => t + (hasValue(x.acquired_cost) && Number(x.acquired_cost) > 0 ? Number(x.acquired_cost) : Number(x.current_value || 0)), 0);
+      if (value > 0) gainLines.push(li("Property you'd sell: paid " + fmtINR(paid) + ", worth " + fmtINR(value), value - paid));
+    }
+    const rebalYr = Number(A.rebalance_year) || 0;
+    taxHtml = `
+      <h4>Tax${tx.on ? "" : " (switched off)"}</h4>
+      <p class="muted small">${tx.on
+        ? `Included, using FY 2026-27 rules. Selling equity or equity funds pays 12.5% (+4% cess) on the gain part, after the first ₹1.25L of gains each year. Gold, land and other assets pay 12.5% on the gain. FD and savings interest is taxed at ${Math.round(tx.workRate * 100)}% while you work. After you stop, interest, pension, rent (70% of it) and other income pay slab tax: nothing up to ₹12L a year, then 5% to 30%. PF/NPS comes out tax-free up to 60%; a bigger lump sum is taxed.${rebalYr ? ` Moving Equity to FD in ${rebalYr} is a sale, so its gains are taxed then.` : ""} ${tx.indexed ? "Tax limits are assumed to rise with inflation." : "Tax limits stay at today's amounts."} Vault sells enough to pay both the expense and the tax.`
+        : "The numbers above ignore tax. Tick “Include tax” below to add it."}</p>
+      ${tx.on ? `<ul class="fi-how-list">
+        <li><span>Tax in your plan as entered, until ${fi.end}</span><b>${fmtINR(fi.taxPlanTotal || 0)}</b></li>
+        ${fi.taxFirstFreeYear != null ? `<li><span>Tax in ${fi.stopAfter + 1}, your first year without work</span><b>${fmtINR(fi.taxFirstFreeYear)}</b></li>` : ""}
+        ${gainLines.join("")}
+      </ul>
+      <p class="muted small">Gains are worked out from each holding's “Invested” amount (property: “Acquired cost”); a holding with none counts as bought at today's value. Income rows are taken as take-home pay. Rules as of Budget 2026; not tax advice.</p>` : ""}`;
     howHtml = `<p><b>The test.</b> Vault runs your Future tab one year at a time until ${fi.end}${ageP(fi.end)}. You're financially independent from the first year you could stop working, when ${work.length ? names(work) : "your work income"} and all investment contributions stop, and still pay every expense, every year, until then. Change ${fi.end} with “Years to project” on the Future tab.</p>
       <p class="muted small">Before you stop, income left over after expenses and contributions${surplusRow ? ` (${fmtINR(surplusRow.income - surplusRow.expense - surplusRow.contrib)} in ${surplusRow.year})` : ""} is ${A.leftover === "savings" ? "added to your savings" : "treated as spent"}. For comparison, the quick rule of thumb (25 × this year's expenses) gives ${fmtINR(fi.ruleOfThumb)}. It ignores expenses that end, income that keeps coming and when PF/NPS unlocks, so the numbers above use your plan instead.</p>`;
   }
@@ -1375,16 +1404,34 @@ function renderFIDetails(fi) {
     ${howHtml}
     <div class="fi-how-grid">${usableHtml}${lockedHtml}</div>
     ${expenseHtml}
+    ${taxHtml}
     <h4>Your choices</h4>
     <div class="fi-settings">
       <label class="field">Your birth year <input type="number" id="fi-birth-year" min="1920" max="${maxYear}" value="${birthYear() || ""}" placeholder="e.g. 1989"></label>
       <label class="field">Money left over each year, before you stop
         <select id="fi-leftover"><option value="spent">Treat as spent</option><option value="savings">Add to my savings</option></select></label>
+      <label class="field">Spend first, when income falls short
+        <select id="fi-withdraw-order"><option value="proportional">A bit of everything (in proportion)</option><option value="fd_first">FD &amp; savings first</option><option value="equity_first">Equity first</option></select></label>
+    </div>
+    <div class="fi-settings fi-tax-settings">
+      <label class="fi-inline"><input type="checkbox" id="fi-tax-on"> Include tax</label>
+      <label class="fi-inline"><input type="checkbox" id="fi-tax-indexed"> Tax limits rise with inflation</label>
+      <label class="field">Your tax rate while working (%) <input type="number" id="fi-tax-work-rate" min="0" max="45" step="1"></label>
     </div>
     ${incomes.length ? `<div class="fi-checks"><div class="fi-checks-title">Stops when I stop working</div>${incomes.map(s => `<label><input type="checkbox" data-fi-work="${escapeHtml(String(s.id))}"${isWorkIncome(s) ? " checked" : ""}> ${escapeHtml(s.name || "")} <span class="muted">${fmtINR(effectiveAnnual(s))} a year, until ${s.end_year || "—"}</span></label>`).join("")}</div>` : ""}
     ${props.length ? `<div class="fi-checks"><div class="fi-checks-title">Property I'd sell to pay for living</div>${props.map(p => `<label><input type="checkbox" data-fi-prop="${escapeHtml(String(p.id))}"${propertyForFI(p) ? " checked" : ""}> ${escapeHtml(p.property || "Property")} <span class="muted">${fmtINR(p.current_value)}</span></label>`).join("")}</div>` : ""}`;
   const lo = body.querySelector("#fi-leftover");
   if (lo) lo.value = A.leftover === "savings" ? "savings" : "spent";
+  const txs = taxSettings();
+  const setA = (patch) => { appData.assumptions = Object.assign({}, appData.assumptions, patch); saveAll(); renderAll(); };
+  const wo = body.querySelector("#fi-withdraw-order"), ton = body.querySelector("#fi-tax-on"), tix = body.querySelector("#fi-tax-indexed"), twr = body.querySelector("#fi-tax-work-rate");
+  if (wo) { wo.value = txs.order; wo.addEventListener("change", () => setA({ withdraw_order: wo.value })); }
+  if (ton) { ton.checked = txs.on; ton.addEventListener("change", () => setA({ tax_on: ton.checked })); }
+  if (tix) { tix.checked = txs.indexed; tix.disabled = !txs.on; tix.addEventListener("change", () => setA({ tax_slabs_indexed: tix.checked })); }
+  if (twr) {
+    twr.value = Math.round(txs.workRate * 100); twr.disabled = !txs.on;
+    twr.addEventListener("change", () => { const v = Number(twr.value); setA({ tax_work_rate: v >= 0 && v <= 45 ? v : 30 }); });
+  }
   const changed = () => { saveAll(); renderAll(); };
   const by = body.querySelector("#fi-birth-year");
   if (by) by.addEventListener("change", () => {
@@ -1962,6 +2009,7 @@ function applyRealReturnAdjustment(series) {
       total_assets_lakh: +(Number(r.total_assets_lakh) / factor).toFixed(2),
       usable_lakh: r.usable_lakh != null ? +(Number(r.usable_lakh) / factor).toFixed(2) : undefined,
       short_lakh: r.short_lakh != null ? +(Number(r.short_lakh) / factor).toFixed(2) : undefined,
+      tax_lakh: r.tax_lakh != null ? +(Number(r.tax_lakh) / factor).toFixed(2) : undefined,
       annual_expense_lakh: +(Number(r.annual_expense_lakh) / factor).toFixed(2),
       annual_income_lakh: +(Number(r.annual_income_lakh) / factor).toFixed(2),
       annual_investment_contrib_lakh: r.annual_investment_contrib_lakh != null
@@ -2167,19 +2215,102 @@ function phaseFor(year, lastWork) {
 }
 const isLockedProjectionRow = (r) => r && (r.locked === true || r.locked === "true" || r.locked === "TRUE" || r.locked === 1);
 
+/* -------- Tax: India, FY 2026-27 rules (Budget 2026 kept them unchanged) -------- */
+// Long-term capital gains: 12.5% (+4% cess). Listed equity and equity funds get the first ₹1.25L of
+// gains a year free. Gold, property, unlisted/business and other assets: 12.5% on the whole gain.
+// Interest, pension and other income: slab rates (new regime), no tax up to ₹12L (Section 87A rebate).
+// NPS: 60% of the corpus can be taken tax-free; a bigger lump sum is taxed at slab rates.
+const TAX_RULES = {
+  ltcg: 0.125, equityExempt: 125000, cess: 0.04, rebateUpTo: 1200000, npsTaxFree: 0.6,
+  bands: [[400000, 0], [800000, 0.05], [1200000, 0.10], [1600000, 0.15], [2000000, 0.20], [2400000, 0.25], [Infinity, 0.30]]
+};
+const WITHDRAW_ORDERS = ["proportional", "fd_first", "equity_first"];
+function taxSettings() {
+  const A = appData.assumptions || {};
+  return {
+    on: A.tax_on !== false,
+    indexed: A.tax_slabs_indexed !== false,
+    workRate: hasValue(A.tax_work_rate) ? Math.max(0, Math.min(45, Number(A.tax_work_rate))) / 100 : 0.3,
+    order: WITHDRAW_ORDERS.includes(A.withdraw_order) ? A.withdraw_order : "proportional",
+    inflation: (Number(A.inflation_pct) || 6) / 100
+  };
+}
+// Tax on income taxed at slab rates (new regime), after the Section 87A rebate, with 4% cess.
+// idx > 1 raises every limit (for "limits rise with inflation").
+function slabTax(taxable, idx = 1) {
+  if (!(taxable > 0) || taxable <= TAX_RULES.rebateUpTo * idx) return 0;
+  let tax = 0, prev = 0;
+  for (const [top, rate] of TAX_RULES.bands) {
+    const cap = top * idx;
+    tax += Math.max(0, Math.min(taxable, cap) - prev) * rate;
+    prev = cap;
+    if (taxable <= cap) break;
+  }
+  return tax * (1 + TAX_RULES.cess);
+}
+const gainsTaxRate = () => TAX_RULES.ltcg * (1 + TAX_RULES.cess);
+// How a bucket of money is taxed: "equity" (12.5% on gains above ₹1.25L a year), "gains" (12.5% on gains:
+// gold, property, business, other), "interest" (taxed every year: FD, savings), "free" (PF/NPS), "pension"
+function taxKind(b) {
+  if (b.role === "property-sell" || b.role === "property-keep") return "gains";
+  if (b.role === "retirement") return "free";
+  if (b.role === "annuity") return "pension";
+  if (!b.seg) return "interest";
+  const n = b.seg.name || "";
+  if (/\bequity\b/i.test(n)) return "equity";
+  if (/gold|business|other investments/i.test(n)) return "gains";
+  return "interest";
+}
+// What was paid for a bucket taxed on its gains: the holdings' "Invested" amounts (Real Estate: "Acquired cost").
+// Holdings with no cost entered count as bought at today's value (no gain yet).
+function startCost(b) {
+  const kind = taxKind(b);
+  if (kind !== "equity" && kind !== "gains") return b.bal;
+  let value = 0, cost = 0;
+  if (b.role === "property-sell" || b.role === "property-keep") {
+    (appData.real_estate || []).filter(p => (b.role === "property-sell") === propertyForFI(p)).forEach(p => {
+      const v = Number(p.current_value || 0);
+      value += v;
+      cost += hasValue(p.acquired_cost) && Number(p.acquired_cost) > 0 ? Number(p.acquired_cost) : v;
+    });
+  } else {
+    const src = holdingSourceFor(b.seg);
+    (src && src.rows ? src.rows : []).forEach(r => {
+      const v = Number(r.current_value_lakh || 0) * 100000;
+      value += v;
+      cost += hasValue(r.invested_lakh) && Number(r.invested_lakh) > 0 ? Number(r.invested_lakh) * 100000 : v;
+    });
+  }
+  return value > 0 ? b.bal * (cost / value) : b.bal;
+}
+// Share of the PF/NPS bucket that is NPS (60% tax-free) rather than EPF/VPF (fully tax-free), from the holdings.
+// With nothing to go on, it's all treated as NPS.
+function npsShare() {
+  const rows = (appData.investments || []).filter(h => /^(retirement|pf|epf|vpf|nps|pf\s*\+\s*nps)$/i.test(String(h.category || "").trim()));
+  const total = rows.reduce((t, h) => t + Number(h.current_value_lakh || 0), 0);
+  if (total <= 0) return 1;
+  const pf = rows.filter(h => { const n = (h.entity || "") + " " + (h.category || ""); return /\b(e?pf|vpf|provident)\b/i.test(n) && !/\bnps\b/i.test(n); })
+    .reduce((t, h) => t + Number(h.current_value_lakh || 0), 0);
+  return Math.max(0, Math.min(1, 1 - pf / total));
+}
+const rentShare = (s) => (/\brent/i.test(s.name || "") ? 0.7 : 1);   // rent: 30% standard deduction
+
 // Runs your plan year by year.
 //  - Each investment row grows at its own return; contributions earn half a year's return.
 //  - Income and expense rows follow their own start/end years and yearly growth.
 //  - PF/NPS can't be spent before the unlock year (age 60). Then part becomes money you can use
 //    and part buys a pension annuity, which pays a pension every year instead of growing.
 //  - Your home isn't spent; only properties you'd sell count (see sellablePropertyShare).
-//  - When income doesn't cover expenses + contributions, the gap comes out of money you can use.
-//    If that runs out, the rest of the year's expenses is "unpaid": the plan runs short.
+//  - When income doesn't cover expenses + contributions, the gap comes out of money you can use, in the
+//    order you choose. If that runs out, the rest of the year's expenses is "unpaid": the plan runs short.
+//  - Tax (unless switched off): selling equity, gold or property pays tax on the gain part; interest is
+//    taxed every year; after you stop working, interest, pension and other income pay slab tax.
 // opts.stopAfter: last year of work income and contributions (default: the years you entered)
 // opts.usableTarget: start with this much money you can use (for "how much would I need?")
 // opts.payOffLoans: clear loans that have no EMI row from your money at the start
 // opts.randomReturn(seg, year): a return to use instead of the expected one (Monte Carlo)
 // opts.honourLocks: use the year totals you locked in the projection table
+// opts.noTax: ignore tax for this run
 function simulatePlan(opts = {}) {
   const A = appData.assumptions || {};
   const segs = appData.projection_segments || [];
@@ -2194,6 +2325,9 @@ function simulatePlan(opts = {}) {
   const rebalYr = Number(A.rebalance_year) || 0;
   const share = sellablePropertyShare();
   const defaultRet = (Number(A.return_pct) || 8) / 100;
+  const TX = taxSettings();
+  const taxOn = TX.on && !opts.noTax;
+  const lastWork = lastWorkYear(stopAfter);
 
   const buckets = [];
   inv.forEach(s => {
@@ -2203,7 +2337,14 @@ function simulatePlan(opts = {}) {
       buckets.push({ seg: s, role: "property-keep", part: 1 - share, bal: bal * (1 - share) });
     } else buckets.push({ seg: s, role, part: 1, bal });
   });
-  const extra = (role, name, ret) => { const b = { seg: null, name, role, part: 1, bal: 0, ret }; buckets.push(b); return b; };
+  buckets.forEach(b => { b.kind = taxKind(b); b.cost = taxOn ? startCost(b) : b.bal; });
+  const extra = (role, name, ret) => {
+    const b = { seg: null, name, role, part: 1, bal: 0, cost: 0, ret };
+    b.kind = taxKind(b);
+    buckets.push(b);
+    return b;
+  };
+  const addTo = (b, amt) => { b.bal += amt; b.cost += amt; };
   const usableRole = (r) => r === "liquid" || r === "property-sell";
   const usable = () => buckets.filter(b => usableRole(b.role));
   const usableTotal = () => usable().reduce((s, b) => s + b.bal, 0);
@@ -2222,22 +2363,58 @@ function simulatePlan(opts = {}) {
     if (opts.payOffLoans) target -= loansWithoutEmiRow();
     target = Math.max(0, target);
     const now = usableTotal();
-    if (now > 0) usable().forEach(b => { b.bal *= target / now; });
-    else if (target > 0) extra("liquid", "Money", defaultRet).bal = target;
+    if (now > 0) usable().forEach(b => { const k = target / now; b.bal *= k; b.cost *= k; });
+    else if (target > 0) addTo(extra("liquid", "Money", defaultRet), target);
   }
+
+  // Which money is spent first; within a group, in proportion to what's there
+  const spendGroups = () => {
+    const u = usable().filter(b => b.bal > 0);
+    if (TX.order === "fd_first") return [u.filter(b => b.kind === "interest"), u.filter(b => b.kind === "gains"), u.filter(b => b.kind === "equity")];
+    if (TX.order === "equity_first") return [u.filter(b => b.kind === "equity"), u.filter(b => b.kind === "gains"), u.filter(b => b.kind === "interest")];
+    return [u];
+  };
+  const allocate = (W) => {
+    const out = new Map();
+    let left = W;
+    spendGroups().forEach(g => {
+      const tot = g.reduce((t, b) => t + b.bal, 0);
+      if (left <= 0 || tot <= 0) return;
+      const take = Math.min(left, tot);
+      g.forEach(b => out.set(b, take * b.bal / tot));
+      left -= take;
+    });
+    return out;
+  };
+  const gainIn = (b, amt) => (b.bal > 0 ? amt * Math.max(0, (b.bal - b.cost) / b.bal) : 0);
 
   const overrides = {};
   if (opts.honourLocks) (appData.future_projections || []).forEach(r => { if (isLockedProjectionRow(r)) overrides[Number(r.year)] = r; });
   const flags = { rebalanced: false, unlocked: false };
   const rows = [];
+  let taxTotal = 0;
   for (let i = 0; i <= years; i++) {
     const year = startYear + i;
     const working = stopAfter == null || year <= stopAfter;
+    const retired = year > lastWork;                       // after the last year of work income
+    const idx = taxOn && TX.indexed ? Math.pow(1 + TX.inflation, i) : 1;
+    let exemptLeft = TAX_RULES.equityExempt * idx;
     let income = 0, pension = 0, expense = 0, contrib = 0, drawn = 0, unpaid = 0, leftover = 0, lateContrib = 0;
+    let tax = 0, gainsTax = 0, incomeTax = 0, interestEarned = 0, otherTaxable = 0;
+    const equityGainsTax = (g) => { const t = Math.max(0, g - exemptLeft) * gainsTaxRate(); exemptLeft = Math.max(0, exemptLeft - g); return t; };
     if (i > 0) {
-      incomes.forEach(s => { if (working || !isWorkIncome(s)) income += contribAtYear(s, year); });
+      incomes.forEach(s => {
+        if (!working && isWorkIncome(s)) return;
+        const v = contribAtYear(s, year);
+        income += v;
+        if (taxOn && retired && !isWorkIncome(s)) otherTaxable += v * rentShare(s);
+      });
       expenses.forEach(s => { expense += contribAtYear(s, year); });
       buckets.forEach(b => { if (b.role === "annuity") pension += b.bal * annuityRate(b); });
+      if (taxOn && pension > 0) {
+        if (retired) otherTaxable += pension;
+        else { const t = pension * TX.workRate; incomeTax += t; pension -= t; }
+      }
       const yearRet = {};
       const retFor = (b) => {
         if (!b.seg) return b.ret;
@@ -2250,12 +2427,24 @@ function simulatePlan(opts = {}) {
         contrib += c;
         if (b.role === "annuity") { b.bal += c; return; }        // pays a pension instead of growing
         if (b.role === "retirement" && flags.unlocked) { lateContrib += c; b.bal = 0; return; }
-        const r = retFor(b);
+        let r = retFor(b);
+        if (taxOn && b.kind === "interest") {
+          const earned = b.bal * r + c * r * 0.5;
+          if (retired) interestEarned += Math.max(0, earned);
+          else { incomeTax += Math.max(0, earned) * TX.workRate; r *= (1 - TX.workRate); }
+        }
         b.bal = b.bal * (1 + r) + c * (1 + r * 0.5);
+        b.cost += c;
+        if (b.kind === "interest" || b.kind === "free") b.cost = b.bal;   // interest is taxed as it comes; PF/NPS tax-free
       });
-      // Milestones: Equity → FD, and PF/NPS unlock (part to spend, part to a pension annuity)
+      // Milestones: Equity → FD (a sale: gains are taxed), and PF/NPS unlock (part to spend, part to a pension annuity)
       if (rebalYr && year >= rebalYr && !flags.rebalanced) {
-        if (equityB && fdB) { fdB.bal += equityB.bal; equityB.bal = 0; }
+        if (equityB && fdB) {
+          let moved = equityB.bal;
+          if (taxOn) { const t = equityGainsTax(Math.max(0, equityB.bal - equityB.cost)); gainsTax += t; moved -= t; }
+          addTo(fdB, moved);
+          equityB.bal = 0; equityB.cost = 0;
+        }
         flags.rebalanced = true;
       }
       if (unlockYr && year >= unlockYr && !flags.unlocked) {
@@ -2263,37 +2452,63 @@ function simulatePlan(opts = {}) {
         const total = ret.reduce((s, b) => s + b.bal, 0);
         if (total > 0) {
           const toPension = total * annPct;
+          let lump = total - toPension;
+          // EPF/VPF comes out tax-free; NPS up to 60% of its corpus. A bigger NPS lump sum is taxed at slab rates.
+          const nps = taxOn ? npsShare() : 0;
+          const taxableLump = taxOn ? Math.max(0, lump - total * (1 - nps) - total * nps * TAX_RULES.npsTaxFree) : 0;
+          if (taxableLump > 0) {
+            if (retired) otherTaxable += taxableLump;
+            else { const t = taxableLump * TX.workRate; incomeTax += t; lump -= t; }
+          }
           if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet);
-          fdB.bal += total - toPension;
+          addTo(fdB, lump);
           if (toPension > 0) { if (!annuityB) annuityB = extra("annuity", "Pension annuity", 0.06); annuityB.bal += toPension; }
-          ret.forEach(b => { b.bal = 0; });
+          ret.forEach(b => { b.bal = 0; b.cost = 0; });
         }
         flags.unlocked = true;
       }
-      if (lateContrib) { if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet); fdB.bal += lateContrib; }
+      if (lateContrib) { if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet); addTo(fdB, lateContrib); }
+      // After you stop working: slab tax on interest, pension and other income, paid from this year's cash
+      let slab = 0;
+      if (taxOn && retired) { slab = slabTax(interestEarned + otherTaxable, idx); incomeTax += slab; }
       // Cash flow for the year
-      const net = income + pension - expense - contrib;
+      const net = income + pension - expense - contrib - slab;
       if (net < 0) {
-        const need = -net, have = usableTotal(), take = Math.min(need, have);
-        if (have > 0) usable().forEach(b => { b.bal = Math.max(0, b.bal - take * (b.bal / have)); });
-        drawn = take;
-        unpaid = need - take > 100 ? need - take : 0;
+        const need = -net, have = usableTotal();
+        const taxOf = (amounts) => {
+          if (!taxOn) return 0;
+          let eq = 0, other = 0;
+          amounts.forEach((w, b) => { if (b.kind === "equity") eq += gainIn(b, w); else if (b.kind === "gains") other += gainIn(b, w); });
+          return (Math.max(0, eq - exemptLeft) + other) * gainsTaxRate();
+        };
+        // Sell enough to pay the expenses and the tax on the gains sold
+        let W = Math.min(need, have);
+        if (taxOn) for (let k = 0; k < 12; k++) { const next = Math.min(have, need + taxOf(allocate(W))); if (Math.abs(next - W) < 1) { W = next; break; } W = next; }
+        const amounts = allocate(W);
+        const t = taxOf(amounts);
+        if (taxOn) { let eq = 0; amounts.forEach((w, b) => { if (b.kind === "equity") eq += gainIn(b, w); }); exemptLeft = Math.max(0, exemptLeft - eq); }
+        amounts.forEach((w, b) => { const f = b.bal > 0 ? Math.min(1, w / b.bal) : 0; b.cost = Math.max(0, b.cost * (1 - f)); b.bal = Math.max(0, b.bal - w); });
+        gainsTax += t;
+        drawn = W;
+        unpaid = need - (W - t) > 100 ? need - (W - t) : 0;
       } else if (net > 0 && A.leftover === "savings" && savingsB) {
-        savingsB.bal += net;
+        addTo(savingsB, net);
         leftover = net;
       }
     }
+    tax = gainsTax + incomeTax;
+    taxTotal += tax;
     let total = buckets.reduce((s, b) => s + b.bal, 0);
     const ov = overrides[year];
     if (ov && hasValue(ov.total_assets_lakh)) {
       const target = Number(ov.total_assets_lakh) * 100000;
-      if (total > 0) buckets.forEach(b => { b.bal *= target / total; });
+      if (total > 0) buckets.forEach(b => { b.bal *= target / total; b.cost *= target / total; });
       total = target;
     }
     const use = usableTotal();
     rows.push({
-      year, age: ageIn(year), working, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover,
-      total, usable: use, locked: total - use,
+      year, age: ageIn(year), working, retired, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover,
+      total, usable: use, locked: total - use, tax, gainsTax, incomeTax, taxTotal,
       retirement: sumRole("retirement"), annuity: sumRole("annuity"), propertyKeep: sumRole("property-keep"),
       override: ov || null, startUsable
     });
@@ -2317,6 +2532,7 @@ function computeProjection() {
     pension_lakh: L(r.pension),
     annual_investment_contrib_lakh: L(r.contrib),
     short_lakh: L(r.unpaid),
+    tax_lakh: L(r.tax),
     net_change_lakh: i === 0 ? 0 : L(r.total - sim[i - 1].total),
     locked: r.override ? true : false,
     notes: r.override ? (r.override.notes || "") : ""
@@ -2354,8 +2570,12 @@ function fiAnalysis() {
   }
   const segs = appData.projection_segments || [];
   const expenseNow = segs.filter(s => s.type === "expense").reduce((s, r) => s + effectiveAnnual(r), 0);
+  const tx = taxSettings();
+  const stopRows = stopAfter != null ? simulatePlan({ payOffLoans: true, stopAfter }) : null;
+  const firstFree = stopRows ? stopRows.find(r => r.year === stopAfter + 1) : null;
   return {
-    start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow,
+    start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow, tax: tx,
+    taxPlanTotal: plan[plan.length - 1].taxTotal, taxFirstFreeYear: firstFree ? firstFree.tax : null,
     coverage: fiNumber > 0 ? usableNow / fiNumber * 100 : (fiNumber === 0 ? 100 : 0),
     ruleOfThumb: expenseNow * 25, expenseNow,
     unlockYear: retirementUnlockYear(), annuityPct: annuityShare() * 100,
@@ -2952,7 +3172,8 @@ function holdingSourceFor(seg, segments = appData.projection_segments || []) {
     count: rows.length,
     balance: Math.round(rows.reduce((sum, r) => sum + balanceOf(r), 0)),
     contribution: Math.round(contribs.reduce((sum, v) => sum + v, 0)),
-    contribSetCount: contribs.length
+    contribSetCount: contribs.length,
+    rows
   };
 }
 
@@ -3330,6 +3551,7 @@ function renderProjectionTable(series) {
       <th class="num" title="Money you could spend that year: not PF/NPS before it unlocks, not property you keep">Can use (₹L)</th>
       <th class="num">Income (₹L)</th>
       <th class="num">Expense (₹L)</th>
+      <th class="num" title="Tax paid that year: on gains when selling, on interest, pension and other income">Tax (₹L)</th>
       <th class="num">Net Δ (₹L)</th>
       <th>Notes</th>
       <th class="actions"></th>
@@ -3344,6 +3566,7 @@ function renderProjectionTable(series) {
           <td class="num">${r.usable_lakh != null ? r.usable_lakh : ""}${Number(r.short_lakh) > 0 ? ` <span class="short-badge" title="Money you can use ran out: this much of the year's expenses isn't covered">short ${r.short_lakh}</span>` : ""}</td>
           <td class="num"><input type="number" step="0.01" data-proj-field="annual_income_lakh" value="${r.annual_income_lakh}"></td>
           <td class="num"><input type="number" step="0.01" data-proj-field="annual_expense_lakh" value="${r.annual_expense_lakh}"></td>
+          <td class="num" data-col="tax">${r.tax_lakh != null ? r.tax_lakh : ""}</td>
           <td class="num ${r.net_change_lakh < 0 ? 'diff-over' : 'diff-under'}">${r.net_change_lakh >= 0 ? '+' : ''}${r.net_change_lakh}</td>
           <td><input type="text" data-proj-field="notes" value="${escapeHtml(r.notes || '')}"></td>
           <td class="actions">
