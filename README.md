@@ -116,6 +116,7 @@ vault/
 - **Your plan as entered:** whether the money you can use lasts through the last projected year, or the year it runs short.
 - **What counts:** Equity, FD, Gold, Savings and other investments, plus property you tick as something you'd sell (land and plots are ticked by default; homes and flats aren't). PF/NPS counts only from its unlock year. Loans with no EMI row in your expenses are paid off from your money first.
 - The quick 25× rule is still shown in the breakdown for comparison.
+- **FI Number Then**: the money you can use you'd need at the end of your last working year (when you reach FI) to never run short, in that year's ₹ and in today's money, next to what the plan says you'd have by then.
 - **When there's no FI year**, the card says why: when your work income ends, the year your money runs out even if you work until then, and what's behind it (tax, the move from equity to FD). It then lists single changes that would give you an FI year, each tried on your plan: save leftover income, change the spending order, move equity to FD later, plan to a younger age, spend X% less, or work N more years. Settings changes and "keep working" (which moves the end year of your work income and the contributions ending with it) have a **Use this** button; "spend less" says what to change on the Future tab, since you choose which expenses to cut. After a **Use this**, a note under the card names the setting and its old and new value, with **Undo** and **Keep it**.
 
 ### Tax (India, FY 2026-27 rules)

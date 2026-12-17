@@ -1276,8 +1276,8 @@ function renderDashboardFI(fi) {
   const ageP = (y) => (ageIn(y) == null ? "" : `Age ${ageIn(y)}`);
   const hasPlan = fi && (appData.projection_segments || []).some(s => s.type === "expense" && effectiveAnnual(s) > 0);
   if (!hasPlan) {
-    ["#dash-fi-number", "#dash-fi-year", "#dash-years-to-fi", "#dash-fi-coverage"].forEach(sel => set(sel, "—"));
-    ["#dash-fi-number-meta", "#dash-fi-year-meta", "#dash-years-to-fi-meta", "#dash-fi-coverage-meta"].forEach(sel => set(sel, ""));
+    ["#dash-fi-number", "#dash-fi-year", "#dash-years-to-fi", "#dash-fi-coverage", "#dash-fi-then"].forEach(sel => set(sel, "—"));
+    ["#dash-fi-number-meta", "#dash-fi-year-meta", "#dash-years-to-fi-meta", "#dash-fi-coverage-meta", "#dash-fi-then-meta"].forEach(sel => set(sel, ""));
     set("#dash-fi-number-meta", "Add your expenses to see this");
     return;
   }
@@ -1295,6 +1295,8 @@ function renderDashboardFI(fi) {
     set("#dash-fi-year", "—");
     set("#dash-fi-year-meta", "See what would fix it on the Future tab");
   }
+  set("#dash-fi-then", fi.fiThen ? fmtINR(fi.fiThen.needed) : "—");
+  set("#dash-fi-then-meta", fi.fiThen ? `Needed by ${fi.fiThen.year} end · ${fmtINR(fi.fiThen.neededToday)} in today's money` : "Shows once you have an FI year");
   set("#dash-fi-coverage", fi.fiNumber == null ? "—" : fmtPct(fi.coverage));
   set("#dash-fi-coverage-meta", `${fmtINR(fi.usableNow)} you can use`);
 }
@@ -1308,9 +1310,9 @@ function renderFIPanel(fi) {
   const planEl = $("#fi-plan");
   const hasPlan = fi && (appData.projection_segments || []).some(s => s.type === "expense" && effectiveAnnual(s) > 0);
   if (!hasPlan) {
-    ["#fi-number", "#years-to-fi", "#fi-coverage-big", "#fi-year"].forEach(sel => setIf(sel, "—"));
+    ["#fi-number", "#years-to-fi", "#fi-coverage-big", "#fi-year", "#fi-number-then"].forEach(sel => setIf(sel, "—"));
     setIf("#fi-sub", "Add your expenses, income and investments on the Future tab to see this");
-    ["#fi-number-meta", "#years-to-fi-meta", "#fi-coverage-meta", "#fi-year-meta"].forEach(sel => setIf(sel, ""));
+    ["#fi-number-meta", "#years-to-fi-meta", "#fi-coverage-meta", "#fi-year-meta", "#fi-number-then-meta"].forEach(sel => setIf(sel, ""));
     if (bar) bar.style.width = "0%";
     setIf("#fi-progress-label", "—");
     if (planEl) { planEl.className = "fi-plan"; planEl.textContent = ""; }
@@ -1323,6 +1325,11 @@ function renderFIPanel(fi) {
 
   setIf("#fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
   setIf("#fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now");
+  const ft = fi.fiThen;
+  setIf("#fi-number-then", ft ? fmtINR(ft.needed) : "—");
+  setIf("#fi-number-then-meta", ft
+    ? `Needed by the end of ${ft.year}, about ${fmtINR(ft.neededToday)} in today's money · you'd have ${fmtINR(ft.have)}`
+    : "Shows once your plan has an FI year");
 
   if (fi.stopAfter != null) {
     const n = fi.stopAfter - fi.start;
@@ -2435,6 +2442,8 @@ const rentShare = (s) => (/\brent/i.test(s.name || "") ? 0.7 : 1);   // rent: 30
 // opts.honourLocks: use the year totals you locked in the projection table
 // opts.noTax: ignore tax for this run
 // opts.expenseScale: multiply every expense by this (for "how much less would I need to spend?")
+// opts.usableTargetAt: { year, amount }: at the end of that year, the money you can use is set to amount
+//   (for "how much would I need when I stop?")
 function simulatePlan(opts = {}) {
   const A = appData.assumptions || {};
   const segs = appData.projection_segments || [];
@@ -2635,6 +2644,11 @@ function simulatePlan(opts = {}) {
     }
     tax = gainsTax + incomeTax;
     taxTotal += tax;
+    if (opts.usableTargetAt && year === Number(opts.usableTargetAt.year)) {
+      const target = Math.max(0, Number(opts.usableTargetAt.amount) || 0), now = usableTotal();
+      if (now > 0) usable().forEach(b => { const k = target / now; b.bal *= k; b.cost *= k; });
+      else if (target > 0) addTo(extra("liquid", "Money", defaultRet), target);
+    }
     let total = buckets.reduce((s, b) => s + b.bal, 0);
     const ov = overrides[year];
     if (ov && hasValue(ov.total_assets_lakh)) {
@@ -2710,8 +2724,27 @@ function fiAnalysis() {
   const tx = taxSettings();
   const stopRows = stopAfter != null ? simulatePlan({ payOffLoans: true, stopAfter }) : null;
   const firstFree = stopRows ? stopRows.find(r => r.year === stopAfter + 1) : null;
+  // FI number then: the money you can use you'd need at the end of your last working year (when you reach FI)
+  // to never run short, next to what the plan says you'd have by then
+  let fiThen = null;
+  if (stopAfter != null) {
+    const atStop = stopRows.find(r => r.year === stopAfter);
+    const have = atStop ? atStop.usable : usableNow;
+    const okThen = (T) => !shortOf(simulatePlan({ payOffLoans: true, stopAfter, usableTargetAt: { year: stopAfter, amount: T } }));
+    let needed;
+    if (stopAfter === start) needed = fiNumber;
+    else if (okThen(0)) needed = 0;
+    else {
+      let lo = 0, hi = Math.max(have, 1e6);
+      while (!okThen(hi) && hi < 1e12) hi *= 2;
+      for (let k = 0; k < 50 && hi - lo > 1000; k++) { const mid = (lo + hi) / 2; if (okThen(mid)) hi = mid; else lo = mid; }
+      needed = Math.ceil(hi / 1000) * 1000;
+    }
+    const infl = (Number(A.inflation_pct) || 6) / 100;
+    fiThen = { year: stopAfter, fiYear: stopAfter + 1, needed, have, neededToday: needed / Math.pow(1 + infl, stopAfter - start) };
+  }
   return {
-    start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow, tax: tx,
+    start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow, tax: tx, fiThen,
     taxPlanTotal: plan[plan.length - 1].taxTotal, taxFirstFreeYear: firstFree ? firstFree.tax : null,
     coverage: fiNumber > 0 ? usableNow / fiNumber * 100 : (fiNumber === 0 ? 100 : 0),
     ruleOfThumb: expenseNow * 25, expenseNow,
