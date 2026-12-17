@@ -1,6 +1,6 @@
 # Vault — Personal Wealth OS
 
-> A static personal finance + retirement planning dashboard. Sign in with Google and your data is saved in your own private Firebase account. Nothing is kept in the browser. No server of your own to run.
+> A static personal finance + retirement planning dashboard. Sign in with Google and your data is saved in your own account in Vault's Firebase database (only you and Vault's owner can read it). Nothing is kept in the browser. No server of your own to run.
 
 **🌐 Live demo:** [toysrlife.github.io/vault](https://toysrlife.github.io/vault/) · **📂 Repo:** [github.com/ToysRLife/vault](https://github.com/ToysRLife/vault)
 
@@ -122,6 +122,16 @@ vault/
 - **Equity → Debt rebalance year**: at the chosen year, all Equity moves to FD (kills sequence-of-returns risk post-retirement).
 - **PF/NPS unlock year** (default age 60): until then PF/NPS can't be spent. Then the annuity portion (default 40%) buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. If only part of your bucket is NPS, lower the annuity % to match.
 - Both apply in deterministic projection and Monte Carlo.
+
+## Admin Page
+
+Vault's owner can open **/admin/** (for example https://toysrlife.github.io/vault/admin/, or **Settings → Open admin page** when signed in as the owner) to:
+
+- see every account: name, email, when they joined and last saved, the last thing they did, Simple or Detailed mode
+- open one account read-only: net worth, investments, property, loans, planned income and expenses, settings, recent activity, and every table they've saved
+- **delete an account's data** (their record and every table), after typing their email to confirm. Their Google sign-in stays; remove it in Firebase → Authentication if you want.
+
+Who counts as the owner is set in two places that must match: `VAULT_ADMIN_EMAIL` in `js/firebase-config.js` (shows the page) and `isOwner()` in `firestore.rules` (actually allows reading and deleting other accounts, and only for that Google account with a verified email). Publish `firestore.rules` in Firebase → Firestore → Rules after changing it. The page writes nothing else and keeps nothing in the browser.
 
 ## Simple Mode
 

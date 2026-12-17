@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Vault admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <link rel="stylesheet" href="../css/cloud.css">
+  <link rel="stylesheet" href="../css/admin.css">
+</head>
+<body data-theme="dark" class="admin-page">
+  <!-- Sign-in: only the owner's Google account gets past this (enforced by firestore.rules) -->
+  <div id="admin-gate" class="auth-gate">
+    <div class="gate-card" role="dialog" aria-labelledby="admin-gate-title">
+      <div class="gate-brand">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="brand-name">Vault</div>
+          <div class="brand-tag">Admin</div>
+        </div>
+      </div>
+      <h1 id="admin-gate-title">Vault admin</h1>
+      <p class="gate-lead">See every Vault account: who signed up, when they last saved, and what they've entered. Only Vault's owner can open this page.</p>
+      <button type="button" class="gate-google" id="admin-signin">Sign in with Google</button>
+      <a class="gate-demo admin-back" href="../">Back to Vault</a>
+      <div class="gate-status" id="admin-status" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <main id="admin-app" class="admin-app" hidden>
+    <header class="admin-top">
+      <div class="admin-brand"><div class="brand-mark"></div><div><div class="brand-name">Vault admin</div><div class="brand-tag" id="admin-who"></div></div></div>
+      <div class="admin-top-actions">
+        <a class="btn ghost btn-sm" href="../">Open Vault</a>
+        <button type="button" class="btn ghost btn-sm" id="admin-signout">Sign out</button>
+      </div>
+    </header>
+    <p class="admin-note">Read-only. Nothing here changes anyone's data except <b>Delete this account's data</b>. Nothing is kept in this browser; reloading signs you out.</p>
+    <section id="admin-list"></section>
+    <section id="admin-detail" hidden></section>
+  </main>
+
+  <div id="admin-toast" class="admin-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="../js/firebase-config.js"></script>
+  <script src="../js/admin.js"></script>
+</body>
+</html>

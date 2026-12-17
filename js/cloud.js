@@ -400,12 +400,14 @@
     const card = $id("account-card-body");
     if (card) {
       card.innerHTML = S.mode === "cloud"
-        ? `<p>Signed in as <b>${escapeHtml(S.user.email)}</b>. Your data is saved in your Firebase account, one table per kind of data. Nothing is kept in this browser, so you'll sign in again next visit.</p><button type="button" class="btn ghost" id="btn-signout-2">Sign out</button>`
+        ? `<p>Signed in as <b>${escapeHtml(S.user.email)}</b>. Your data is saved in your Firebase account, one table per kind of data. Nothing is kept in this browser, so you'll sign in again next visit.</p><button type="button" class="btn ghost" id="btn-signout-2">Sign out</button>${isOwner() ? ` <a class="btn ghost" id="btn-admin" href="admin/">Open admin page</a>` : ""}`
         : `<p>You're trying Vault with sample data. Nothing is saved.</p><button type="button" class="btn primary" id="btn-demo-signin3">Sign in with Google</button>`;
       const so2 = $id("btn-signout-2"); if (so2) so2.onclick = signOut;
       const si3 = $id("btn-demo-signin3"); if (si3) si3.onclick = leaveDemo;
     }
   }
+  // Vault's owner (VAULT_ADMIN_EMAIL) gets a link to the admin page
+  const isOwner = () => !!(S.user && window.VAULT_ADMIN_EMAIL && String(S.user.email).toLowerCase() === String(window.VAULT_ADMIN_EMAIL).toLowerCase());
   function accountHtml() {
     if (S.mode === "cloud") return `<p class="s-muted s-account">Signed in as ${escapeHtml(S.user.email)} · <button type="button" class="s-link" data-act="signout">Sign out</button></p>`;
     if (S.mode === "demo") return `<p class="s-muted s-account">Sample data, not saved · <button type="button" class="s-link" data-act="signin">Sign in</button></p>`;
