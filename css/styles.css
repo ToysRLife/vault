@@ -1932,6 +1932,18 @@ input:focus, select:focus, textarea:focus {
 .fi-plan b { color: var(--text); }
 .fi-plan-ok { padding: 10px 12px; border-radius: var(--r-sm); background: var(--success-faint); }
 .fi-plan-warn { padding: 10px 12px; border-radius: var(--r-sm); background: var(--warning-faint); }
+.fi-why-list { margin: 6px 0 0; padding-left: 18px; }
+.fi-why-list li { margin: 3px 0; }
+.fi-fix-title { margin-top: 10px; font-weight: 600; color: var(--text); }
+.fi-fix-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.fi-fix-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--border); }
+.fi-fix-list li em { display: block; font-style: normal; font-size: 12px; opacity: .8; }
+.fi-fix-list li b { white-space: nowrap; }
+.fi-fix-none { margin: 8px 0 0; }
+@media (max-width: 640px) {
+  .fi-fix-list li { grid-template-columns: 1fr auto; }
+  .fi-fix-list li .btn, .fi-fix-list li i { grid-column: 1 / -1; justify-self: start; }
+}
 .fi-details { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .fi-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); list-style: revert; }
 .fi-details-body { font-size: 13px; line-height: 1.55; color: var(--text-muted); }
