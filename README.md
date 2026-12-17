@@ -95,8 +95,11 @@ vault/
 
 ### Projection Engine
 - Each investment segment has its own ROI, volatility, contribution schedule, and current balance.
-- Investment segments are fed by holdings: **Current Balance** = total current value and **Annual Contribution** = total *Annual Contrib* of the Investments-tab holdings in that category (Equity, FD, Gold, Retirement, Savings, Business) or of all Real Estate properties. Until a category has any Annual Contrib entered, its Future row keeps its previously saved plan value (highlighted amber).
-- Investment segments with no holdings behind them (custom categories, Pension Annuity) are edited directly on the Future tab.
+- The Future tab is a **view**: income comes from the Income tab, expenses from Planned Expenses, investments from the Investments and Real Estate tabs and **Settings → Investment categories**. Follow ↗ on a row to change it there; ▶ still changes a single year.
+- **Investment categories (Settings)**: Equity, FD, Gold, Savings, Retirement, Business, Other, Real Estate and Pension annuity are built in (their tax rules and whether they're locked until 60 are fixed). Add your own (PPF, Crypto, Bonds…) and choose how each is taxed (like equity, like gold/property, like FD, or tax-free) and whether it's locked until PF/NPS unlocks (then all of it becomes money you can use). Each category is one Future row.
+- Per category: **Default return**, **SIP step-up** (yearly growth of contributions) and **Contribute until** (blank = until your work income ends, so contributions follow your salary's end year).
+- Each Future row: **Current Balance** = total current value and **Annual Contribution** = total *Annual Contrib* of the holdings in that category (or of all Real Estate properties); **Return** = the holdings' own *Return %* averaged by value, with blank ones using the category's default. Until a category has any Annual Contrib entered, its row keeps its previously saved plan value (highlighted amber).
+- Rows typed on the Future tab before this change show **Move to Investments**, which makes them a holding (and a category if needed) without changing the plan. When your data first loads, each built-in category takes the return, step-up and end year its Future row already used.
 - Net worth = sum of investment balances over time. The **Can use** column and the dashed chart line show the part you could actually spend that year.
 - Income and expense rows follow their own start/end years and yearly growth, so rent, EMIs and school fees stop when they end.
 - Cash-flow shortfalls (income < expenses + contributions) are drawn proportionally from **money you can use** only: never from PF/NPS before it unlocks, and never from property you keep. If that runs out, the year is marked **short**.

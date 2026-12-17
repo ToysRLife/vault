@@ -314,6 +314,7 @@
           <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add each year. The Future tab totals both by category.</span>
         </div>
         <div class="table-scroll"><table id="tbl-investments" class="data-table"></table></div>
+        <p class="muted small" id="inv-return-defaults"></p>
       </div>
     </section>
 
@@ -573,11 +574,11 @@
       <div class="card">
         <div class="card-head">
           <h3>Segments — Income, Investments, Expenses</h3>
-          <span class="card-sub">Income managed in <a href="#" data-jump-tab="income">Income tab</a> · Expenses managed in <a href="#" data-jump-tab="planned-expenses">Planned Expenses tab</a> · Investment balances &amp; annual contributions come from <a href="#" data-jump-tab="investments">Investments</a> + <a href="#" data-jump-tab="real-estate">Real Estate</a></span>
+          <span class="card-sub">Income managed in <a href="#" data-jump-tab="income">Income tab</a> · Expenses managed in <a href="#" data-jump-tab="planned-expenses">Planned Expenses tab</a> · Investments come from <a href="#" data-jump-tab="investments">Investments</a>, <a href="#" data-jump-tab="real-estate">Real Estate</a> and <a href="#" data-jump-tab="settings">Settings</a></span>
         </div>
         <div class="row" style="margin-bottom:14px">
           <button class="btn ghost" id="btn-sync-investments">↻ Sync Investments from Holdings</button>
-          <span class="muted small" style="align-self:center">Recomputes Equity/FD/Gold/Retirement/Savings/Real Estate balances and annual contributions from the underlying holdings. Categories with no holdings behind them are edited right here.</span>
+          <span class="muted small" style="align-self:center">Updates every row from your holdings, properties and Settings → Investment categories (this also happens on its own).</span>
         </div>
         <div id="segments-editor"></div>
       </div>
@@ -635,6 +636,11 @@
         <div class="card-head"><h3>Bulk Import detail</h3></div>
         <p class="muted small">Filenames must match: investments.csv, loans.csv, real_estate.csv, transactions.csv, planned_budget.csv, future_projections.csv, projection_segments.csv, reward_targets.csv</p>
         <div id="bulk-status" class="muted small"></div>
+      </div>
+      <div class="card" id="inv-cat-card">
+        <div class="card-head"><h3>Investment categories</h3><span class="card-sub">For the Investments and Future tabs</span></div>
+        <p class="muted small">Each category is one row on the Future tab. <b>Default return</b> is used for holdings with no “Return %” of their own. <b>SIP step-up</b> is how much the yearly contribution grows. <b>Contribute until</b> left blank means until your work income ends. Built-in categories keep their tax rules; for your own, you choose how they're taxed and whether they're locked until 60 (like PPF).</p>
+        <div id="inv-cat-editor"></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Categories &amp; Cards</h3><span class="card-sub">Manage your taxonomy</span></div>
