@@ -1954,3 +1954,7 @@ input:focus, select:focus, textarea:focus {
 .fi-checks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .fi-checks input { width: 16px; height: 16px; accent-color: var(--accent); }
 .short-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--danger-faint); color: var(--danger); font-size: 10px; font-weight: 700; }
+.fi-tax-settings { margin-top: 12px; align-items: flex-end; }
+.fi-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; min-height: 38px; }
+.fi-inline input { width: 16px; height: 16px; accent-color: var(--accent); }
+.fi-settings input:disabled { opacity: .5; }

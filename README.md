@@ -112,10 +112,20 @@ vault/
 - **What counts:** Equity, FD, Gold, Savings and other investments, plus property you tick as something you'd sell (land and plots are ticked by default; homes and flats aren't). PF/NPS counts only from its unlock year. Loans with no EMI row in your expenses are paid off from your money first.
 - The quick 25× rule is still shown in the breakdown for comparison.
 
+### Tax (India, FY 2026-27 rules)
+Included by default in the Future tab, the FI card and Monte Carlo (untick **Include tax** on the FI card to see numbers before tax):
+- **Selling** equity or equity funds pays 12.5% (+4% cess) on the gain part, after the first ₹1.25L of gains each year. Gold, land, business and other assets pay 12.5% on the gain. Vault sells enough to cover the expense *and* the tax. Gains come from each holding's **Invested** amount (property: **Acquired cost**); a holding with none counts as bought at today's value.
+- **Moving Equity to FD** in the rebalance year is a sale, so its gains are taxed then.
+- **Interest** (FD, savings) is taxed every year: at **Your tax rate while working** (default 30%) until your work income ends, then with the new-regime slabs (nothing up to ₹12L thanks to the Section 87A rebate, then 5% to 30%, +4% cess) together with pension, rent (70% of it) and other income.
+- **PF/NPS**: EPF/VPF holdings come out tax-free; NPS up to 60% of its corpus. A bigger NPS lump sum is taxed at slab rates.
+- **Tax limits rise with inflation** (on by default): the slabs, the ₹12L rebate and the ₹1.25L exemption grow with your inflation reference. Untick it to keep them at today's amounts.
+- **Spend first**: when income falls short, take money in proportion (default), FD & savings first, or equity first.
+- Income rows are treated as take-home pay. Surcharge and the old regime aren't modelled. Not tax advice.
+
 ### Monte Carlo
 - 200 simulations with normal-distribution returns per segment.
 - Default volatility: Equity 18% · Gold 15% · FD 2% · Real Estate 8% · Retirement 4% · Business 30%.
-- Uses the same engine as the Future tab and FI card; only investment returns are random.
+- Uses the same engine as the Future tab and FI card (including tax); only investment returns are random.
 - Reports success rate (% of futures that never run short), 10th/50th/90th percentile outcomes, and auto-generated fix suggestions when the plan is fragile.
 
 ### Retirement Milestones

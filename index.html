@@ -559,7 +559,7 @@
           <button class="btn primary" id="btn-run-projection">Recompute</button>
           <button class="btn ghost" id="btn-unlock-all-years">Clear Year Locks</button>
         </div>
-        <p class="muted small" style="margin-top:6px"><b>How the plan runs:</b> At the rebalance year, all Equity moves to FD (cuts sequence-of-returns risk). PF/NPS can't be spent before the unlock year (age 60); then it splits: the annuity portion buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. When income doesn't cover expenses and contributions, the gap comes out of money you can use: never PF/NPS before it unlocks, and never property you keep (choose which on the Dashboard's FI card). Income left over is treated as spent unless you choose Savings.</p>
+        <p class="muted small" style="margin-top:6px"><b>How the plan runs:</b> At the rebalance year, all Equity moves to FD (cuts sequence-of-returns risk). PF/NPS can't be spent before the unlock year (age 60); then it splits: the annuity portion buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. When income doesn't cover expenses and contributions, the gap comes out of money you can use: never PF/NPS before it unlocks, and never property you keep (choose which on the Dashboard's FI card). Income left over is treated as spent unless you choose Savings. Tax on gains, interest and pension is included (FY 2026-27 rules).</p>
         <div class="toggle-row">
           <label class="toggle-switch">
             <input type="checkbox" id="real-return-toggle">
@@ -567,7 +567,7 @@
             <span class="toggle-label">Show in today's purchasing power <span class="muted small">(divide by inflation each year)</span></span>
           </label>
         </div>
-        <p class="muted small">Net worth = sum of investment balances (compounded with each category's ROI). Income is NOT added separately — it's assumed already allocated to Investments + Expenses. Cash-flow shortfalls draw down from balances. Click ▶ on any segment to set per-year overrides.</p>
+        <p class="muted small">Net worth = all investment balances, each growing at its own ROI. Each year, income pays for expenses and the contributions above; anything left is treated as spent unless you choose Savings. When income falls short, the gap comes out of money you can use (the Can use column), including the tax on what's sold (the Tax column). Tax settings and the order money is spent in are on the Dashboard's FI card. Click ▶ on any segment to set per-year overrides.</p>
       </div>
       <div class="card">
         <div class="card-head">
