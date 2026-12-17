@@ -221,7 +221,7 @@ const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Savings", 
 const FIELD_HINTS = {
   "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab. Add more in Settings → Investment categories.",
   "investments.return_pct": "Expected return a year, in %. Leave blank to use the category's default from Settings → Investment categories.",
-  "investments.annual_contribution_lakh": "How much you add each year, in lakhs (₹10,000/month = 1.2). The Future tab totals this by category.",
+  "investments.annual_contribution_lakh": "How much you add this year, in lakhs (₹10,000/month = 1.2). From next year it grows by the category's SIP step-up. For other amounts in later years, use ▶ on the Future tab.",
   "real_estate.annual_contribution": "₹ added to this property's value each year, e.g. home-loan principal repaid. Feeds the Future tab."
 };
 function getInvestmentOwners() {
@@ -303,7 +303,7 @@ const CSV_SCHEMAS = {
   future_projections: ["id","year","age","phase","total_assets_lakh","annual_expense_lakh","annual_income_lakh","net_change_lakh","locked","notes"],
   reward_targets: ["id","category","best_card","monthly_spend","reward_rate_pct","annual_reward_target"],
   projection_segments: ["id","name","type","monthly_amount","annual_amount","yoy_growth_pct","return_pct","start_year","end_year","current_balance","category","contrib_source","notes"],
-  projection_segment_yearly: ["id","segment_id","year","annual_amount","return_pct","notes"],
+  projection_segment_yearly: ["id","segment_id","year","annual_amount","return_pct","carry","growth_pct","notes"],
   actual_overrides: ["id","period","category","amount","notes"],
   taxonomy: ["id","type","name","parent","notes"],
   goals: ["id","name","target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct","priority","linked_segment","notes"],
@@ -340,7 +340,7 @@ function coerceNumeric(name, rows) {
     future_projections: ["year","age","total_assets_lakh","annual_expense_lakh","annual_income_lakh","net_change_lakh"],
     reward_targets: ["monthly_spend","reward_rate_pct","annual_reward_target"],
     projection_segments: ["monthly_amount","annual_amount","yoy_growth_pct","return_pct","start_year","end_year","current_balance"],
-    projection_segment_yearly: ["segment_id","year","annual_amount","return_pct"],
+    projection_segment_yearly: ["segment_id","year","annual_amount","return_pct","growth_pct"],
     actual_overrides: ["amount"],
     goals: ["target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct"],
     nw_snapshots: ["net_worth","total_assets","total_liabilities"],
@@ -2152,10 +2152,30 @@ function renderProjections() {
   renderProjectionTable(displaySeries);
 }
 
+// A change you typed for one year (▶ on the Future tab)
 function findYearlyOverride(segId, year) {
   return (appData.projection_segment_yearly || []).find(o =>
-    String(o.segment_id) === String(segId) && Number(o.year) === Number(year)
+    !isCarryRule(o) && String(o.segment_id) === String(segId) && Number(o.year) === Number(year)
   );
+}
+// "From this year on" rules (▶ on the Future tab): an amount from a year, growing by its own % a year,
+// until a later rule. Years you typed yourself still win.
+function isCarryRule(o) { return !!o && (o.carry === true || o.carry === "true" || o.carry === "on" || o.carry === 1); }
+function carryRules(segId) {
+  return (appData.projection_segment_yearly || []).filter(o => isCarryRule(o) && String(o.segment_id) === String(segId))
+    .sort((a, b) => Number(a.year) - Number(b.year));
+}
+function carryRuleFor(segId, year) {
+  let found = null;
+  carryRules(segId).forEach(o => { if (Number(o.year) <= Number(year)) found = o; });
+  return found;
+}
+// The amount for a year without a single-year change: a "from this year on" rule, else base + yearly growth
+function plannedAmount(seg, year) {
+  const rule = carryRuleFor(seg.id, year);
+  if (rule) return Number(rule.annual_amount || 0) * Math.pow(1 + (Number(rule.growth_pct) || 0) / 100, year - Number(rule.year));
+  const sy = Number(seg.start_year) || 0;
+  return effectiveAnnual(seg) * Math.pow(1 + Number(seg.yoy_growth_pct || 0) / 100, year - sy);
 }
 function effectiveAnnual(seg) {
   // Monthly takes precedence if non-zero; else use annual_amount.
@@ -2171,15 +2191,12 @@ function contribAtYear(seg, year) {
   const sy = Number(seg.start_year) || 0;
   const ey = Number(seg.end_year) || 9999;
   if (year < sy || year > ey) return 0;
-  // Check per-year override first
+  // A single-year change first, then a "from this year on" rule, then base + yearly growth
   const ov = findYearlyOverride(seg.id, year);
   if (ov && ov.annual_amount !== "" && ov.annual_amount != null && !isNaN(Number(ov.annual_amount))) {
     return Number(ov.annual_amount);
   }
-  const yearsIn = year - sy;
-  const baseAnnual = effectiveAnnual(seg);
-  const yoy = Number(seg.yoy_growth_pct || 0) / 100;
-  return baseAnnual * Math.pow(1 + yoy, yearsIn);
+  return plannedAmount(seg, year);
 }
 function returnAtYear(seg, year) {
   const ov = findYearlyOverride(seg.id, year);
@@ -2919,7 +2936,7 @@ function renderSegmentsEditor() {
       <tr data-seg-id="${s.id}" class="seg-base-row ${isExpanded ? 'expanded' : ''}">
         <td>
           <button class="btn-expand" data-toggle-seg="${s.id}" title="${isExpanded ? 'Hide' : 'Change single years'}">${isExpanded ? '▼' : '▶'}</button>
-          <span class="seg-name">${escapeHtml(s.name || "")}</span>${legacy ? ` <span class="muted small">(made on this tab before)</span>` : ""}
+          <span class="seg-name">${escapeHtml(s.name || "")}</span>${legacy ? ` <span class="muted small">(made on this tab before)</span>` : ""}${(appData.projection_segment_yearly || []).some(o => String(o.segment_id) === String(s.id) && (isCarryRule(o) || (hasValue(o.annual_amount) && Number(o.year) >= new Date().getFullYear()))) ? ` <span class="rule-tag" title="Some years have their own amounts: click ▶">own amounts for some years</span>` : ""}
         </td>
         ${cols}
         <td>${ro(s.start_year || "—", isInvest ? "" : endTitle)}</td>
@@ -3087,25 +3104,24 @@ function reprojectAndRefresh() {
 
 function renderYearDetail(seg) {
   const isInvest = seg.type === "investment";
-  const sy = Number(seg.start_year) || new Date().getFullYear();
+  // The plan counts money coming in and going out from next year, so the table starts there
+  const sy = Math.max(Number(seg.start_year) || 0, new Date().getFullYear() + 1);
   const ey = Math.min(Number(seg.end_year) || 2090, sy + 60);
   const yearList = [];
   for (let y = sy; y <= ey; y++) yearList.push(y);
+  const rules = carryRules(seg.id);
+  const noun = isInvest ? "contribution" : "amount";
 
   const rows = yearList.map(y => {
     const ov = findYearlyOverride(seg.id, y);
-    const computedContrib = contribAtYear({...seg, annual_amount: seg.annual_amount, monthly_amount: seg.monthly_amount, yoy_growth_pct: seg.yoy_growth_pct, start_year: seg.start_year, end_year: seg.end_year}, y);
-    // ^ compute without override - temporarily ignore: easier to just compute base+yoy here
-    const yearsIn = y - sy;
-    const baseAnnual = effectiveAnnual(seg);
-    const yoy = Number(seg.yoy_growth_pct || 0) / 100;
-    const defaultContrib = baseAnnual * Math.pow(1 + yoy, yearsIn);
+    const rule = carryRuleFor(seg.id, y);
+    const defaultContrib = plannedAmount(seg, y);
     const defaultROI = Number(seg.return_pct || 0);
     const isOverContrib = ov && ov.annual_amount !== "" && ov.annual_amount != null && !isNaN(Number(ov.annual_amount));
     const isOverROI = ov && ov.return_pct !== "" && ov.return_pct != null && !isNaN(Number(ov.return_pct));
     return `
-      <tr data-year="${y}" data-seg-id="${seg.id}">
-        <td>${y}</td>
+      <tr data-year="${y}" data-seg-id="${seg.id}"${rule ? ` class="from-rule" title="From the ${rule.year} rule"` : ""}>
+        <td>${y}${rule && Number(rule.year) === y ? ` <span class="rule-tag">from here on</span>` : ""}</td>
         <td>
           <input type="number" step="0.01" class="num year-cell ${isOverContrib ? 'overridden' : ''}"
             data-yfield="annual_amount" data-year="${y}" data-seg-id="${seg.id}" data-lakh="1"
@@ -3127,16 +3143,27 @@ function renderYearDetail(seg) {
     `;
   }).join("");
 
+  const firstYear = Math.min(ey, Math.max(sy, new Date().getFullYear() + 1));
+  const yearOpts = yearList.map(y => `<option value="${y}"${y === firstYear ? " selected" : ""}>${y}</option>`).join("");
   return `
     <div class="year-detail">
-      <div class="muted small" style="margin-bottom:6px">
-        Year-by-year overrides for <b>${escapeHtml(seg.name)}</b>. Blank = use base+YoY (shown as placeholder). Type a value to lock that year. All ₹ values in lakhs.
+      <div class="year-rule-form" data-seg-id="${seg.id}">
+        <span>Change the ${noun} from</span>
+        <select data-rule="year" aria-label="From year">${yearOpts}</select>
+        <span>on:</span>
+        <input type="number" step="0.01" min="0" class="num" data-rule="amount" placeholder="${toLakh(plannedAmount(seg, firstYear))}" aria-label="Amount a year, ₹ lakhs"> <span>₹L a year, growing</span>
+        <input type="number" step="0.5" class="num" data-rule="growth" value="${Number(seg.yoy_growth_pct || 0)}" aria-label="Growth % a year"> <span>% a year</span>
+        <button type="button" class="btn btn-sm" data-rule-apply="${seg.id}">Apply</button>
+      </div>
+      ${rules.length ? `<ul class="year-rules">${rules.map(r => `<li><span>From <b>${r.year}</b>: ${fmtINR(Number(r.annual_amount || 0))} a year, growing ${Number(r.growth_pct) || 0}% a year</span><button type="button" class="btn-mini" data-rule-del="${r.id}" data-seg-id="${seg.id}">Remove</button></li>`).join("")}</ul>` : ""}
+      <div class="muted small" style="margin:6px 0">
+        Use the line above when the ${noun} changes from a year on (you can add one for each change). Below, type a value to change just that year; years you type win over the line above. Blank boxes show the plan's amount. ₹ values in lakhs.
       </div>
       <div class="table-scroll" style="max-height:400px">
         <table class="data-table year-detail-table">
           <thead><tr>
             <th>Year</th>
-            <th class="num">Annual Contribution ₹L</th>
+            <th class="num">${isInvest ? "Annual Contribution" : "Annual Amount"} ₹L</th>
             ${isInvest ? '<th class="num">Expected ROI %</th>' : ''}
             <th></th>
           </tr></thead>
@@ -3148,6 +3175,33 @@ function renderYearDetail(seg) {
 }
 
 function wireYearDetailInputs(container) {
+  // After adding or removing a "from this year on" rule, redraw the rows (▶ stays open) and the plan
+  const refresh = () => { renderSegmentsEditor(); reprojectAndRefresh(); };
+  container.querySelectorAll("[data-rule-apply]").forEach(btn => {
+    btn.onclick = () => {
+      const form = btn.closest(".year-rule-form");
+      const segId = btn.dataset.ruleApply;
+      const year = Number(form.querySelector('[data-rule="year"]').value);
+      const amtRaw = form.querySelector('[data-rule="amount"]').value.trim();
+      const growth = Number(form.querySelector('[data-rule="growth"]').value || 0);
+      const amt = Number(amtRaw);
+      if (amtRaw === "" || isNaN(amt) || amt < 0) { toast("Enter the new amount a year, in lakhs", "warn"); return; }
+      if (isNaN(growth) || growth < -50 || growth > 100) { toast("Growth should be between -50 and 100%", "warn"); return; }
+      const list = appData.projection_segment_yearly || (appData.projection_segment_yearly = []);
+      appData.projection_segment_yearly = list.filter(o => !(isCarryRule(o) && String(o.segment_id) === String(segId) && Number(o.year) === year));
+      appData.projection_segment_yearly.push({ id: nextId(appData.projection_segment_yearly), segment_id: segId, year, annual_amount: Math.round(amt * 100000), return_pct: "", carry: true, growth_pct: growth, notes: "From this year on" });
+      saveAll();
+      refresh(btn, segId);
+      toast(`From ${year}: ${fmtINR(amt * 100000)} a year, growing ${growth}% a year.`);
+    };
+  });
+  container.querySelectorAll("[data-rule-del]").forEach(btn => {
+    btn.onclick = () => {
+      appData.projection_segment_yearly = (appData.projection_segment_yearly || []).filter(o => String(o.id) !== String(btn.dataset.ruleDel));
+      saveAll();
+      refresh(btn, btn.dataset.segId);
+    };
+  });
   container.querySelectorAll(".year-cell").forEach(inp => {
     inp.addEventListener("change", () => {
       const segId = inp.dataset.segId;
@@ -3155,7 +3209,7 @@ function wireYearDetailInputs(container) {
       const field = inp.dataset.yfield;
       const val = inp.value.trim();
       let ov = appData.projection_segment_yearly.find(o =>
-        String(o.segment_id) === String(segId) && Number(o.year) === year
+        !isCarryRule(o) && String(o.segment_id) === String(segId) && Number(o.year) === year
       );
       if (val === "") {
         // Clear this field's override
@@ -3194,7 +3248,7 @@ function wireYearDetailInputs(container) {
       const segId = btn.dataset.segId;
       const year = Number(btn.dataset.clearYear);
       appData.projection_segment_yearly = appData.projection_segment_yearly.filter(o =>
-        !(String(o.segment_id) === String(segId) && Number(o.year) === year)
+        isCarryRule(o) || !(String(o.segment_id) === String(segId) && Number(o.year) === year)
       );
       saveAll();
       const seg = appData.projection_segments.find(s => String(s.id) === String(segId));
@@ -3488,6 +3542,11 @@ function syncInvestmentBalancesFromHoldings(persist = true) {
     if (cat) {
       const ret = categoryReturnFor(cat, src);
       if (Number(seg.return_pct) !== ret) { seg.return_pct = ret; changed = true; }
+      // Contributions count from this year: "Annual Contrib" on the Investments tab is this year's amount
+      if (cat.key !== "Annuity") {
+        const thisYear = new Date().getFullYear();
+        if (Number(seg.start_year) !== thisYear) { seg.start_year = thisYear; changed = true; }
+      }
       if (!cat.noContrib) {
         const yoy = Number(cat.step_up_pct) || 0;
         const end = hasValue(cat.until) ? Number(cat.until) : lastWorkYear();

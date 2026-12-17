@@ -105,7 +105,8 @@ vault/
 - Cash-flow shortfalls (income < expenses + contributions) are drawn proportionally from **money you can use** only: never from PF/NPS before it unlocks, and never from property you keep. If that runs out, the year is marked **short**.
 - Income left over before you stop working is treated as spent by default; choose **Add to Savings** on the Future tab or the FI card to save it instead.
 - Ages come from **Your birth year** (Future tab or FI card); if it's blank, from the PF/NPS unlock year − 60. Phases follow when your work income ends.
-- Per-year overrides let you lock specific year values for what-if scenarios.
+- **▶ on a Future row** changes amounts over time: **"Change from YEAR on"** sets a new yearly amount from that year, growing by its own % a year, until a later change (add one per change, e.g. a SIP hike in 2027 and another in 2029). Typing a value for a single year still works and wins over these. Return % can be changed per year too.
+- Investment rows count from the current year, so a holding's **Annual Contrib** always means this year's amount; it grows by the category's SIP step-up from next year.
 
 ### Financial Independence
 - **The test:** you're financially independent from the first year you could stop working (income rows marked "stops when I stop working", like Salary and Bonus, and all investment contributions end) and still pay every expense, every year, until the last projected year.
