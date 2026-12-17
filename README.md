@@ -182,6 +182,12 @@ Vault then sets the holding's value to **grams × today's rate**. The Investment
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Silver and Mutual Funds at Today's Price
+Like gold (`js/markets.js`):
+- **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.
+- **Mutual funds**: a holding whose notes have the fund's **ISIN** and **units** ("125.5 units INF879O01027") is valued at units × the latest NAV from [mf.captnemo.in](https://mf.captnemo.in) (public, CORS-enabled, AMFI data). Refreshed when older than 6 hours, or with **↻ Refresh prices**.
+- The Investments tab shows a **Silver** and a **Mutual funds** card with the key numbers only. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
+
 ## Credit Card Statement Parsing
 
 Drop a PDF in the **Statements** tab. The parser auto-detects the bank:

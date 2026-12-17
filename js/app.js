@@ -117,7 +117,7 @@ const appData = {
   nw_snapshots: [],
   income_received: [],   // money that actually came in (logged from Simple mode or the Income tab)
   activity_log: [],      // Simple mode's "What happened lately" list (kept in the browser, not exported)
-  gold_rate: {},         // today's gold price + your own rate / import duty (js/gold.js)
+  gold_rate: {},         // today's gold price + your own rate / import duty (js/gold.js); silver and fund NAVs (js/markets.js)
   assumptions: {
     return_pct: 8,
     inflation_pct: 6,
@@ -221,6 +221,7 @@ const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Savings", 
 const FIELD_HINTS = {
   "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab. Add more in Settings → Investment categories.",
   "investments.return_pct": "Expected return a year, in %. Leave blank to use the category's default from Settings → Investment categories.",
+  "investments.notes": "To value it at today's price, add: gold “50 g 22K” · silver “1 kg 999” · mutual fund “125.5 units INF879O01027” (the ISIN is on your statement).",
   "investments.annual_contribution_lakh": "How much you add this year, in lakhs (₹10,000/month = 1.2). From next year it grows by the category's SIP step-up. For other amounts in later years, use ▶ under “Contributions & returns by year” below the holdings.",
   "real_estate.annual_contribution": "₹ added to this property's value each year, e.g. home-loan principal repaid. Feeds the Future tab."
 };
@@ -838,6 +839,8 @@ function renderInvestments() {
     if (a) a.addEventListener("click", (e) => { e.preventDefault(); const n = document.querySelector('.nav-item[data-tab="settings"]'); if (n) n.click(); setTimeout(() => { const c = $("#inv-cat-editor"); if (c) c.scrollIntoView({ block: "start" }); }, 50); });
   }
   if (typeof renderGoldCard === "function") renderGoldCard();
+  if (typeof renderSilverCard === "function") renderSilverCard();
+  if (typeof renderFundsCard === "function") renderFundsCard();
   syncInvestmentBalancesFromHoldings(false);
   renderCategoryPlan($("#inv-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && !["property", "annuity"].includes(segRole(s))), renderInvestments);
 }

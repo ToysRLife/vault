@@ -198,6 +198,7 @@
       else if (document.body.classList.contains("simple-mode")) window.VaultSimple.exit(true);
     }
     if (window.VaultGold && window.VaultGold.start) window.VaultGold.start();
+    if (window.VaultMarkets && window.VaultMarkets.start) window.VaultMarkets.start();
     setStatus(mode === "cloud" ? "saved" : "idle");
   }
 
