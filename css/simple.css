@@ -196,3 +196,5 @@ body.simple-mode .app-main { display: none !important; }
 .s-f.s-guess select { border-color: #E3A008; background: #FFF8E1; }
 .s-blocked { background: var(--s-out-bg); color: #8A3409; border-radius: 14px; padding: 12px 14px; font-weight: 700; font-size: 15px; }
 #simple-app .s-btn-main:disabled { opacity: .45; cursor: not-allowed; }
+/* Long check cards scroll; keep "Yes, save it" in view */
+#simple-app .s-sheet .s-btn-main { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 0 0 10px #fff; }
