@@ -179,6 +179,7 @@
     const s = summary();
     if (!s.rows.length) { card.hidden = true; card.innerHTML = ""; return; }
     card.hidden = false;
+    const settingsOpen = !!(card.querySelector(".gold-settings") || {}).open;   // stays open while you change the price
     card.innerHTML = `
       <div class="card-head"><h3>Gold</h3><span class="card-sub">Grams are read from each gold holding's notes, e.g. “50 g 22K” or “12 units” for SGB</span></div>
       <div class="summary-row">
@@ -186,26 +187,19 @@
         <div class="summary"><span class="label">Worth today</span><span class="value">${escapeHtml(fmtINR(s.value))}</span></div>
         <div class="summary"><span class="label">Rate per gram · 24K / 22K</span><span class="value">${s.rate24 ? rs(s.rate24) + " / " + rs(s.rate22) : "—"}</span></div>
       </div>
-      <div class="table-scroll"><table class="data-table"><thead><tr>
-        <th>Holding</th><th class="num">Grams</th><th class="num">Purity</th><th class="num">Rate / g</th><th class="num">Value</th><th>How it's valued</th>
-      </tr></thead><tbody>
-        ${s.rows.map((r) => `<tr>
-          <td>${escapeHtml(r.h.entity || "")}</td>
-          <td class="num">${r.grams ? grams(r.grams) : "—"}</td>
-          <td class="num">${r.karat ? r.karat + "K" : "—"}</td>
-          <td class="num">${r.grams && s.rate24 ? rs(rateFor(r.karat)) : "—"}</td>
-          <td class="num">${escapeHtml(fmtINR(r.value))}</td>
-          <td class="muted small">${r.grams ? (s.rate24 ? "Grams × today's rate" : "Waiting for a rate, value as typed") : "No grams in the note, so the value is as typed. Add e.g. “50 g 22K” to the note."}</td>
-        </tr>`).join("")}
-      </tbody></table></div>
+      ${s.rows.some(r => !r.grams) ? `<p class="muted small gold-missing">${(() => { const m = s.rows.filter(r => !r.grams); return `${m.map(r => escapeHtml(r.h.entity || "A gold holding")).join(", ")} ${m.length === 1 ? "has" : "have"} no grams in ${m.length === 1 ? "its" : "their"} notes, so ${m.length === 1 ? "its value is" : "their values are"} as typed. Add e.g. “50 g 22K” to the notes to value ${m.length === 1 ? "it" : "them"} by weight.`; })()}</p>` : ""}
       <p class="muted small gold-line">${rateLine(s)}</p>
+      <details class="gold-settings">
+        <summary>Gold price settings</summary>
       <div class="gold-controls">
         <button type="button" class="btn ghost" id="gold-refresh">↻ Get today's price</button>
         <label class="gold-field">Import duty %<input type="number" id="gold-duty" min="0" max="50" step="0.5" value="${escapeHtml(String(s.duty))}"></label>
         <label class="gold-field">Your jeweller's 24K rate (₹/g)<input type="number" id="gold-manual" min="1000" step="1" placeholder="e.g. 12500" value="${s.manual ? s.rate24 : ""}"></label>
         <button type="button" class="btn ghost" id="gold-use-manual">Use my rate</button>
         ${s.manual ? '<button type="button" class="btn ghost" id="gold-use-live">Use online price</button>' : ""}
-      </div>`;
+      </div>
+      </details>`;
+    if (settingsOpen) card.querySelector(".gold-settings").open = true;
     card.querySelector("#gold-refresh").onclick = async (e) => {
       const b = e.currentTarget;
       b.disabled = true; b.textContent = "Getting today's price…";

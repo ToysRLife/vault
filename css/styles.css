@@ -2000,3 +2000,18 @@ input:focus, select:focus, textarea:focus {
 .year-rules li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .rule-tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--accent-faint, rgba(124,92,255,.12)); color: var(--text-muted); }
 .year-detail-table tr.from-rule td:first-child { color: var(--text); }
+
+/* Dashboard: FI key numbers (the full card is on the Future tab) */
+.fi-kpi-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 6px 2px 10px; }
+.fi-kpi-head h3 { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.fi-kpi-head a { font-size: 13px; }
+.fi-kpis { cursor: pointer; }
+.fi-kpis .hero-card:hover { border-color: var(--border-bright); }
+/* ▶ on Income / Planned Expenses / Investments / Real Estate rows */
+.seg-table td.name-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 180px; }
+.seg-table td.name-cell input[data-field="name"] { flex: 1 1 120px; min-width: 0; }
+.cat-plan-table td.num.legacy-num { color: var(--warning, #d97706); }
+.gold-settings { margin-top: 6px; }
+.gold-settings summary { cursor: pointer; font-size: 13px; color: var(--text-muted); }
+.gold-settings[open] summary { margin-bottom: 8px; }
+.gold-missing { margin: 6px 0 0; }
