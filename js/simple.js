@@ -322,7 +322,7 @@
       const hit = SPEND_CATS.find(([re]) => re.test(t));
       d.cat = hit ? hit[3] : "";
       if (!hit && (WITHDRAW.test(t) || phraseAfter(t, "on|for"))) { d.cat = "Something else"; d.guessed.cat = !WITHDRAW.test(t); }
-      d.from = /\b(credit card|card)\b/.test(t) ? "card" : /\bcash\b/.test(t) ? "cash" : (sv ? svKey(sv) : "none");
+      d.from = /\b(credit card|card)\b/.test(t) ? "card" : /\bcash\b/.test(t) ? "cash" : (sv && covers(sv, d.amount) ? svKey(sv) : "none");
       const at = t.match(/\b(?:at|from)\s+([a-z][a-z0-9&' -]{1,28}?)(?:\s+(?:for|on|with|by|using|today|yesterday)\b|$)/);
       d.merchant = at && !/\b(bank|savings?|account)\b/.test(at[1]) ? titleCase(at[1].trim()) : "";
     } else if (type === "income") {
@@ -402,13 +402,16 @@
     return uniqueName(base, takenNames(d));
   }
   // Where money added to an investment comes from: your bank savings, unless it's going into savings itself
+  // Does this savings account have enough for the amount? (no amount yet counts as yes)
+  const covers = (sv, amt) => !(Number(amt) > 0) || lakhToRs(sv.current_value_lakh) >= Number(amt);
   function defaultFrom(d, t) {
     if (!d.target || /^new:Savings/.test(d.target)) return "none";
     const tgt = d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
     if (tgt && isSavingsCategory(tgt.category)) return "none";
     const others = savingsHoldings().filter((h) => h !== tgt);
-    const sv = byScore(others, "entity", t || "")[0] || others[0];
-    return sv ? svKey(sv) : "none";
+    const named = byScore(others, "entity", t || "")[0];
+    const sv = named || others.find((h) => covers(h, d.amount)) || others[0];
+    return sv && covers(sv, d.amount) ? svKey(sv) : "none";
   }
 
   function targetOptions(d) {
@@ -447,6 +450,7 @@
       if (!nm) need("Give it a name.");
       else if (takenNames(d).has(nm.toLowerCase())) need("You already have “" + nm + "”. Pick it in the list above, or give this one another name.");
     }
+    const notEnough = (sv) => sv.entity + " has only " + money(lakhToRs(sv.current_value_lakh)) + ". Pick where the money came from, or update that balance first.";
     const savingsMove = (sv, delta) => (sv ? arrow(lakhToRs(sv.current_value_lakh), lakhToRs(sv.current_value_lakh) + delta) : "");
 
     if (d.type === "spend") {
@@ -456,6 +460,7 @@
       const sv = d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
       const card = d.from === "card" ? "Credit Card" : d.from === "cash" ? "Cash" : d.from === "none" && via ? via : "Bank";
       if (sv) p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
+      if (sv && !covers(sv, amt)) need(notEnough(sv));
       if (d.from === "none" && via) p.rows.push(["Paid with", via]);
       if (!savingsHoldings().length && d.from === "none") p.note = "Tip: tell me your bank balance (“my savings is 50,000”) and I'll keep it up to date.";
       p.title = opt ? (opt.label === "Loan EMI" ? "Paid loan EMI" : "Spent on " + (custom ? nm : opt.label.toLowerCase())) : "Spent";
@@ -505,6 +510,7 @@
       const sv = d.type === "add" && d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
       if (sv) {
         p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
+        if (!covers(sv, amt)) need(notEnough(sv));
         if (h && !isSavingsCategory(h.category)) p.note = "You still own this money, so “I have” stays the same.";
       }
       if (d.type === "set" && !isNew && !isNewProp && before !== after && name) p.note = (after > before ? "Up by " : "Down by ") + money(Math.abs(after - before)) + ".";

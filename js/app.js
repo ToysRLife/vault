@@ -2903,8 +2903,13 @@ const HOLDING_CATEGORY_MAP = [
   { segPattern: /^gold$/i,                      invCat: /^gold$/i,     label: "Gold" },
   { segPattern: /retirement|pf\s*\+\s*nps/i,    invCat: /^(retirement|pf|epf|vpf|nps|pf\s*\+\s*nps)$/i, label: "Retirement" },
   // Savings only takes over a segment once at least one Savings holding exists
-  { segPattern: SAVINGS_SEG_PATTERN,            invCat: SAVINGS_CATEGORY_RE, label: "Savings", requireHoldings: true }
+  { segPattern: SAVINGS_SEG_PATTERN,            invCat: SAVINGS_CATEGORY_RE, label: "Savings", requireHoldings: true },
+  // Anything else (a category typed on the Investments tab, or left blank) still counts, here
+  { segPattern: /^other investments$/i,          invCat: { test: (c) => !isKnownHoldingCategory(c) }, label: "Other", requireHoldings: true }
 ];
+function isKnownHoldingCategory(cat) {
+  return HOLDING_CATEGORY_MAP.some(e => e.label !== "Other" && e.invCat.test(String(cat || "").trim()));
+}
 
 function hasValue(v) {
   return v !== undefined && v !== null && String(v).trim() !== "" && !isNaN(Number(v));
@@ -2953,36 +2958,51 @@ function holdingSourceFor(seg, segments = appData.projection_segments || []) {
 
 // Add a "Savings Account" segment the first time a Savings holding appears (idempotent).
 // Skips fresh visitors with no segments at all, like ensurePensionAnnuitySegment.
-function ensureSavingsSegment() {
-  const segs = appData.projection_segments;
-  if (!segs || segs.length === 0) return false;
-  if (!(appData.investments || []).some(inv => isSavingsCategory(inv.category))) return false;
-  if (segs.some(s => s.type === "investment" && SAVINGS_SEG_PATTERN.test(s.name || ""))) return false;
-  const salary = segs.find(s => /salary/i.test(s.name || ""));
-  segs.push({
-    id: nextId(segs),
-    name: "Savings Account",
-    type: "investment",
-    monthly_amount: 0,
-    annual_amount: 0,
-    yoy_growth_pct: 0,
-    return_pct: 3,
-    start_year: new Date().getFullYear(),
-    end_year: (salary && Number(salary.end_year)) || 2090,
-    current_balance: 0,
-    category: "",
-    contrib_source: "",
-    notes: "Auto-created from Savings holdings (Investments tab). ROI = savings account interest rate."
+// Future rows for holdings that don't have one yet. A new account starts with no Future rows, so without
+// this its investments (from the Investments tab or Simple mode) never reached the Future tab, the
+// Dashboard or the FI card. Each new row starts with a typical return you can change on the Future tab.
+const HOLDING_SEGMENT_DEFAULTS = {
+  Business: { name: "Business", return_pct: 12, yoy: 5 },
+  Equity: { name: "Equity", return_pct: 12, yoy: 5 },
+  FD: { name: "FD / Fixed Income", return_pct: 7, yoy: 5 },
+  Gold: { name: "Gold", return_pct: 8, yoy: 5 },
+  Retirement: { name: "Retirement (PF + NPS)", return_pct: 8, yoy: 5 },
+  Savings: { name: "Savings Account", return_pct: 3, yoy: 0 },
+  Other: { name: "Other investments", return_pct: 8, yoy: 5 },
+  "Real Estate": { name: "Real Estate", return_pct: 6, yoy: 0 }
+};
+function ensureHoldingSegments() {
+  const segs = appData.projection_segments || (appData.projection_segments = []);
+  const holdings = appData.investments || [];
+  const year = new Date().getFullYear();
+  const salary = segs.find(s => s.type === "income" && /salary/i.test(s.name || ""));
+  const hasSeg = (re) => segs.some(s => s.type === "investment" && re.test(s.name || ""));
+  let added = 0;
+  const add = (key, from) => {
+    const d = HOLDING_SEGMENT_DEFAULTS[key];
+    segs.push({
+      id: nextId(segs), name: d.name, type: "investment", monthly_amount: 0, annual_amount: 0,
+      yoy_growth_pct: d.yoy, return_pct: d.return_pct, start_year: year,
+      end_year: (salary && Number(salary.end_year)) || year + 25, current_balance: 0, category: "", contrib_source: "",
+      notes: "Auto-created from " + from + ". ROI is a typical yearly return; change it to suit you."
+    });
+    added++;
+  };
+  HOLDING_CATEGORY_MAP.forEach(m => {
+    if (hasSeg(m.segPattern)) return;
+    if (!holdings.some(inv => m.invCat.test(String(inv.category || "").trim()))) return;
+    add(m.label, m.label === "Other" ? "holdings in other categories (Investments tab)" : m.label + " holdings (Investments tab)");
   });
-  saveAll();
-  return true;
+  if ((appData.real_estate || []).some(r => Number(r.current_value) > 0) && !hasSeg(REAL_ESTATE_SEG_PATTERN)) add("Real Estate", "your properties (Real Estate tab)");
+  if (added) saveAll();
+  return added > 0;
 }
 
 function syncInvestmentBalancesFromHoldings(persist = true) {
   // Gold with grams in its notes is valued at today's rate first (js/gold.js)
   if (typeof applyGoldRate === "function") { try { applyGoldRate(); } catch (e) { console.warn("gold:", e); } }
   let updated = 0;
-  if (ensureSavingsSegment()) updated++;
+  if (ensureHoldingSegments()) updated++;
   const segments = appData.projection_segments || [];
   segments.forEach(seg => {
     const src = holdingSourceFor(seg, segments);
