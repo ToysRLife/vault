@@ -221,7 +221,7 @@ const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Savings", 
 const FIELD_HINTS = {
   "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab. Add more in Settings → Investment categories.",
   "investments.return_pct": "Expected return a year, in %. Leave blank to use the category's default from Settings → Investment categories.",
-  "investments.annual_contribution_lakh": "How much you add this year, in lakhs (₹10,000/month = 1.2). From next year it grows by the category's SIP step-up. For other amounts in later years, use ▶ on the Future tab.",
+  "investments.annual_contribution_lakh": "How much you add this year, in lakhs (₹10,000/month = 1.2). From next year it grows by the category's SIP step-up. For other amounts in later years, use ▶ under “Contributions & returns by year” below the holdings.",
   "real_estate.annual_contribution": "₹ added to this property's value each year, e.g. home-loan principal repaid. Feeds the Future tab."
 };
 function getInvestmentOwners() {
@@ -480,7 +480,7 @@ function themeColors() {
   };
 }
 
-function makeChart(canvasId, type, data, options = {}) {
+function makeChart(canvasId, type, data, options = {}, plugins = []) {
   const ctx = $("#" + canvasId);
   if (!ctx) return;
   if (charts[canvasId]) { charts[canvasId].destroy(); }
@@ -599,7 +599,7 @@ function makeChart(canvasId, type, data, options = {}) {
       merged[k] = Object.assign({}, merged[k] || {}, options[k]);
     } else merged[k] = options[k];
   });
-  charts[canvasId] = new Chart(ctx, { type, data, options: merged });
+  charts[canvasId] = new Chart(ctx, { type, data, options: merged, plugins });
 }
 
 /* -------------------- Calculations -------------------- */
@@ -722,9 +722,7 @@ function renderDashboard() {
   vEl.textContent = (variance >= 0 ? "+" : "") + fmtINR(variance);
   vEl.className = "kpi-value " + (variance > 0 ? "text-danger" : "text-success");
 
-  $("#kpi-fi-coverage").textContent = fi && fi.fiNumber != null && fi.expenseNow > 0 ? fmtPct(fi.coverage) : "—";
-
-  renderFIPanel(fi);
+  renderDashboardFI(fi);
 
   // "As of" date string
   const asOf = $("#dash-as-of");
@@ -840,6 +838,8 @@ function renderInvestments() {
     if (a) a.addEventListener("click", (e) => { e.preventDefault(); const n = document.querySelector('.nav-item[data-tab="settings"]'); if (n) n.click(); setTimeout(() => { const c = $("#inv-cat-editor"); if (c) c.scrollIntoView({ block: "start" }); }, 50); });
   }
   if (typeof renderGoldCard === "function") renderGoldCard();
+  syncInvestmentBalancesFromHoldings(false);
+  renderCategoryPlan($("#inv-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && !["property", "annuity"].includes(segRole(s))), renderInvestments);
 }
 
 /* -------------------- Loans tab -------------------- */
@@ -879,6 +879,8 @@ function renderRealEstate() {
     { key: "annual_contribution", label: "Annual Contrib", num: true, fmt: v => hasValue(v) ? fmtINR(v) : "" },
     { key: "notes", label: "Notes" }
   ], "real_estate");
+  syncInvestmentBalancesFromHoldings(false);
+  renderCategoryPlan($("#re-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && segRole(s) === "property"), renderRealEstate);
 }
 
 /* -------------------- Expenses tab -------------------- */
@@ -1268,7 +1270,36 @@ function classifyLiquidity(name) {
   return "medium";
 }
 
-/* -------------------- FI card -------------------- */
+/* -------------------- FI key numbers on the Dashboard (the full card is on the Future tab) -------------------- */
+function renderDashboardFI(fi) {
+  const set = (sel, t) => { const el = $(sel); if (el) el.textContent = t; };
+  const ageP = (y) => (ageIn(y) == null ? "" : `Age ${ageIn(y)}`);
+  const hasPlan = fi && (appData.projection_segments || []).some(s => s.type === "expense" && effectiveAnnual(s) > 0);
+  if (!hasPlan) {
+    ["#dash-fi-number", "#dash-fi-year", "#dash-years-to-fi", "#dash-fi-coverage"].forEach(sel => set(sel, "—"));
+    ["#dash-fi-number-meta", "#dash-fi-year-meta", "#dash-years-to-fi-meta", "#dash-fi-coverage-meta"].forEach(sel => set(sel, ""));
+    set("#dash-fi-number-meta", "Add your expenses to see this");
+    return;
+  }
+  set("#dash-fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
+  set("#dash-fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Needed to stop working now");
+  if (fi.stopAfter != null) {
+    const n = fi.stopAfter - fi.start;
+    set("#dash-years-to-fi", n === 0 ? "Now" : n + (n === 1 ? " more yr" : " more yrs"));
+    set("#dash-years-to-fi-meta", n === 0 ? "You could stop today" : `Keep working through ${fi.stopAfter}`);
+    set("#dash-fi-year", String(fi.stopAfter + 1));
+    set("#dash-fi-year-meta", ageP(fi.stopAfter + 1) || "Add your birth year to see your age");
+  } else {
+    set("#dash-years-to-fi", "Not yet");
+    set("#dash-years-to-fi-meta", "See why on the Future tab");
+    set("#dash-fi-year", "—");
+    set("#dash-fi-year-meta", "See what would fix it on the Future tab");
+  }
+  set("#dash-fi-coverage", fi.fiNumber == null ? "—" : fmtPct(fi.coverage));
+  set("#dash-fi-coverage-meta", `${fmtINR(fi.usableNow)} you can use`);
+}
+
+/* -------------------- FI card (Future tab) -------------------- */
 function renderFIPanel(fi) {
   renderFIChange();
   const setIf = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
@@ -1604,8 +1635,8 @@ function renderCashFlowList(type, listEl, summaryEl, opts = {}) {
         </tr></thead>
         <tbody>
           ${segs.map(s => `
-            <tr data-seg-id="${s.id}">
-              <td><input type="text" data-field="name" value="${escapeHtml(s.name || '')}"></td>
+            <tr data-seg-id="${s.id}" class="seg-base-row">
+              <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
               <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
               <td><input type="number" step="0.01" class="num" data-field="annual_amount" data-lakh="1" value="${toLakh(s.annual_amount)}"></td>
               <td><input type="number" step="0.5" class="num" data-field="yoy_growth_pct" value="${s.yoy_growth_pct || 0}"></td>
@@ -1613,13 +1644,14 @@ function renderCashFlowList(type, listEl, summaryEl, opts = {}) {
               <td><input type="number" class="num" data-field="end_year" value="${s.end_year || ''}"></td>
               <td><input type="text" data-field="notes" value="${escapeHtml(s.notes || '')}"></td>
               <td class="actions"><button class="btn-mini danger" data-del-cf="${s.id}">×</button></td>
-            </tr>
+            </tr>${yearDetailRow(s, 8)}
           `).join('')}
         </tbody>
       </table>
     </div>
   `;
 
+  wireYearToggles(listEl, () => renderCashFlowList(type, listEl, summaryEl, opts));
   listEl.querySelectorAll(`tr[data-seg-id] input[data-field]`).forEach(inp => {
     inp.addEventListener("change", () => {
       const tr = inp.closest("tr");
@@ -1817,8 +1849,8 @@ function renderPlannedExpenses() {
             </tr></thead>
             <tbody>
               ${items.map(s => `
-                <tr data-seg-id="${s.id}">
-                  <td><input type="text" data-field="name" value="${escapeHtml(s.name || '')}"></td>
+                <tr data-seg-id="${s.id}" class="seg-base-row">
+                  <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
                   <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
                   <td><input type="number" step="0.01" class="num" data-field="annual_amount" data-lakh="1" value="${toLakh(s.annual_amount)}"></td>
                   <td><input type="number" step="0.5" class="num" data-field="yoy_growth_pct" value="${s.yoy_growth_pct || 0}"></td>
@@ -1826,7 +1858,7 @@ function renderPlannedExpenses() {
                   <td><input type="number" class="num" data-field="end_year" value="${s.end_year || ''}"></td>
                   <td><input type="text" data-field="notes" value="${escapeHtml(s.notes || '')}"></td>
                   <td class="actions"><button class="btn-mini danger" data-del-cf="${s.id}">×</button></td>
-                </tr>
+                </tr>${yearDetailRow(s, 8)}
               `).join('')}
             </tbody>
           </table>
@@ -1835,6 +1867,7 @@ function renderPlannedExpenses() {
     `;
   }).join('');
 
+  wireYearToggles(listEl, renderPlannedExpenses);
   // Wire inputs (reuse same change logic)
   listEl.querySelectorAll(`tr[data-seg-id] input[data-field]`).forEach(inp => {
     inp.addEventListener("change", () => {
@@ -2085,20 +2118,12 @@ function renderProjections() {
   setVal("#assump-birth-year", birthYear() || "");
   setVal("#assump-leftover", appData.assumptions.leftover === "savings" ? "savings" : "spent");
 
-  // Auto-load projection_segments from embedded seed if empty (defensive)
-  if ((!appData.projection_segments || appData.projection_segments.length === 0)
-      && window.EMBEDDED_SEED && window.EMBEDDED_SEED.projection_segments) {
-    try {
-      const rows = parseCSV(window.EMBEDDED_SEED.projection_segments);
-      coerceNumeric("projection_segments", rows);
-      appData.projection_segments = rows;
-      saveAll();
-      console.log("Auto-loaded " + rows.length + " projection segments from embedded seed");
-    } catch (e) { console.error("Auto-load segments failed:", e); }
-  }
+  // An empty account stays empty: no sample plan is loaded into it (use “Load Sample Data” on purpose)
 
-  // Segments table
-  renderSegmentsEditor();
+  // Financial independence (the full card lives here; the Dashboard shows the key numbers)
+  let fi = null;
+  try { fi = fiAnalysis(); } catch (e) { console.warn("FI compute failed:", e); }
+  renderFIPanel(fi);
 
   // Run projection (segment-driven, respects locked rows)
   const series = computeProjection();
@@ -2117,7 +2142,34 @@ function renderProjections() {
   const displaySeries = applyRealReturnAdjustment(series);
   const isReal = $("#real-return-toggle")?.checked || false;
   const realSuffix = isReal ? " · today's ₹" : "";
-
+  // Mark the FI year: the first year you could stop working and never run short
+  const fiYear = fi && fi.stopAfter != null ? fi.stopAfter + 1 : null;
+  const fiIdx = fiYear ? displaySeries.findIndex(r => r.year === fiYear) : -1;
+  const fiAge = fiYear ? ageIn(fiYear) : null;
+  const note = $("#proj-fi-note");
+  if (note) note.textContent = fiIdx >= 0 ? `The purple line marks your FI year, ${fiYear}${fiAge != null ? ` (age ${fiAge})` : ""}: from then you could stop working and your money would last.` : "No FI year in this plan yet: the FI card above says why.";
+  const fiMarker = {
+    id: "fiMarker",
+    afterDatasetsDraw(chart) {
+      if (fiIdx < 0) return;
+      const x = chart.scales.x.getPixelForValue(fiIdx);
+      const { top, bottom, left, right } = chart.chartArea;
+      const c = chart.ctx;
+      c.save();
+      c.strokeStyle = "#8b5cf6"; c.lineWidth = 1.5; c.setLineDash([5, 4]);
+      c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke();
+      c.setLineDash([]);
+      const label = `FI ${fiYear}${fiAge != null ? ` · age ${fiAge}` : ""}`;
+      c.font = "600 11px Inter, system-ui, sans-serif";
+      const w = c.measureText(label).width + 12, h = 20;
+      const bx = Math.min(Math.max(x - w / 2, left), right - w);
+      c.fillStyle = "#8b5cf6";
+      if (c.roundRect) { c.beginPath(); c.roundRect(bx, top + 4, w, h, 6); c.fill(); } else c.fillRect(bx, top + 4, w, h);
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(label, bx + w / 2, top + 4 + h / 2);
+      c.restore();
+    }
+  };
   makeChart("chart-projection", "line", {
     labels: displaySeries.map(r => r.year),
     datasets: [{
@@ -2146,7 +2198,7 @@ function renderProjections() {
       backgroundColor: "transparent",
       tension: 0.3
     }]
-  });
+  }, {}, [fiMarker]);
 
   // Editable projection table (uses displaySeries so values match the chart)
   renderProjectionTable(displaySeries);
@@ -2769,7 +2821,7 @@ function fiFixes(fi) {
     for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (okAtStop({ expenseScale: m })) lo = m; else hi = m; }
     const pct = Math.min(50, Math.max(1, Math.ceil((1 - lo) * 100)));
     tryFix(`Spend ${pct}% less: about ${fmtINR(fi.expenseNow * pct / 100)} a year less at today's prices`, {},
-      { simOpts: { expenseScale: 1 - pct / 100 }, hint: "Choose which expenses to lower on the Future tab" });
+      { simOpts: { expenseScale: 1 - pct / 100 }, hint: "Choose which expenses to lower on the Planned Expenses tab" });
   }
   const lw = lastWorkYear();
   if (work.length && lw < end - 1) {
@@ -2849,9 +2901,9 @@ function fiWhyHtml(fi, fx) {
   const names = fx.work.map(s => escapeHtml(s.name || "")).join(", ");
   const runsOut = fx.short ? `the money you can use runs out in ${fx.short.year}${ageP(fx.short.year)}, leaving ${fmtINR(fx.short.unpaid)} of that year's expenses unpaid` : "";
   let why;
-  if (!fx.work.length) why = `You have no work income on the Future tab, so Vault checks whether your money lasts from today${runsOut ? `: ${runsOut}` : ""}.`;
+  if (!fx.work.length) why = `You have no work income on the Income tab, so Vault checks whether your money lasts from today${runsOut ? `: ${runsOut}` : ""}.`;
   else if (fi.lastWork >= fi.end) why = `Your work income (${names}) runs to the end of your plan, so the latest you could stop is ${fx.tryStop}${runsOut ? `, and even then ${runsOut}` : ""}.`;
-  else why = `Your work income on the Future tab (${names}) ends in ${fi.lastWork}${ageP(fi.lastWork)}.${runsOut ? ` Even if you work until then, ${runsOut}.` : ""}`;
+  else why = `Your work income (${names}, on the Income tab) ends in ${fi.lastWork}${ageP(fi.lastWork)}.${runsOut ? ` Even if you work until then, ${runsOut}.` : ""}`;
   const drivers = fx.drivers.length ? `<ul class="fi-why-list">${fx.drivers.map(d => `<li>${escapeHtml(d)}</li>`).join("")}</ul>` : "";
   const fixes = fx.fixes.length
     ? `<div class="fi-fix-title">Any one of these would give you an FI year (each was tried on your plan):</div>
@@ -2860,183 +2912,75 @@ function fiWhyHtml(fi, fx) {
   return `<b>Why there's no FI year yet.</b> ${why} Your plan runs until ${fi.end}${ageP(fi.end)}.${drivers}${fixes}`;
 }
 
-/* -------- Segments editor (with per-year detail) -------- */
-let expandedSegmentId = null; // tracks which segment is showing year detail
-function renderSegmentsEditor() {
-  const container = $("#segments-editor");
-  if (!container) return;
-  const segs = appData.projection_segments || [];
-
-  if (segs.length === 0) {
-    container.innerHTML = `
-      <div class="muted" style="text-align:center;padding:20px">
-        No segments yet. <button class="btn primary" id="btn-seed-segments">Load default segments</button>
-      </div>
-    `;
-    $("#btn-seed-segments").onclick = () => {
-      if (window.EMBEDDED_SEED && window.EMBEDDED_SEED.projection_segments) {
-        const rows = parseCSV(window.EMBEDDED_SEED.projection_segments);
-        coerceNumeric("projection_segments", rows);
-        appData.projection_segments = rows;
-        saveAll();
-        renderProjections();
-        toast("Loaded " + rows.length + " default segments");
-      }
-    };
-    return;
-  }
-
-  const groups = { income: [], investment: [], expense: [] };
-  segs.forEach(s => { (groups[s.type] || (groups.expense)).push(s); });
-
-  const renderSegmentRow = (s) => {
-    const isInvest = s.type === "investment";
-    const isExpanded = String(s.id) === String(expandedSegmentId);
-    // Everything here comes from another tab; follow ↗ to change it. ▶ changes a single year.
-    const src = isInvest ? holdingSourceFor(s, segs) : null;
-    const cat = isInvest ? categoryForSegment(s, segs) : null;
-    const isAnnuity = isInvest && segRole(s) === "annuity";
-    const legacy = isInvest && !src && !isAnnuity && !/^Auto-created/.test(s.notes || "");   // typed on the Future tab before
-    const ro = (v, title, extra = "") => `<span class="num readonly-cell${extra}" title="${escapeHtml(title || "")}">${v}</span>`;
-    let cols;
-    if (isInvest) {
-      const fromHoldings = s.contrib_source === "holdings";
-      const noun = src && src.tab === "real-estate" ? "properties" : "holdings";
-      const balTitle = src ? `Total current value of ${src.holdingsText}. Edit them in the ${src.tabLabel} tab.`
-        : isAnnuity ? "Bought with part of PF/NPS when it unlocks." : "Typed on the Future tab before. Move it to the Investments tab to change it.";
-      const contribTitle = src ? (fromHoldings ? `Total Annual Contribution of ${src.holdingsText}. Edit them in the ${src.tabLabel} tab.`
-        : `Saved plan value: none of your ${src.label} ${noun} has an Annual Contribution yet. Enter it in the ${src.tabLabel} tab to replace this.`) : "";
-      const retTitle = cat ? (src && src.tab === "investments" && src.count
-          ? `Average of the Return % of your ${src.holdingsText}, by value. Holdings with none use ${cat.name}'s default (${Number(cat.return_pct)}%) from Settings → Investment categories.`
-          : `${cat.name}'s default return, from Settings → Investment categories.`)
-        : "Typed on the Future tab before.";
-      const stepTitle = cat && !cat.noContrib ? `${cat.name}'s SIP step-up, from Settings → Investment categories.` : "";
-      cols = `
-      <td>${ro(toLakh(s.current_balance), balTitle)}</td>
-      <td>${ro(toLakh(effectiveAnnual(s)), contribTitle, src && !fromHoldings ? " legacy-cell" : "")}</td>
-      <td>${ro(Number(s.return_pct || 0), retTitle)}</td>
-      <td>${ro(Number(s.yoy_growth_pct || 0), stepTitle)}</td>`;
-    } else {
-      const tab = s.type === "income" ? "Income" : "Planned Expenses";
-      cols = `
-      <td>${ro(toLakh(s.monthly_amount, 3), `Edit in the ${tab} tab`)}</td>
-      <td>${ro(toLakh(s.annual_amount), `Edit in the ${tab} tab`)}</td>
-      <td>${ro(Number(s.yoy_growth_pct || 0), `Edit in the ${tab} tab`)}</td>`;
-    }
-    const endTitle = isInvest
-      ? (cat && !cat.noContrib ? (hasValue(cat.until) ? "Contribute until, from Settings → Investment categories." : "Until your work income ends (Settings → Investment categories).") : "")
-      : `Edit in the ${s.type === "income" ? "Income" : "Planned Expenses"} tab`;
-    const colspan = isInvest ? 8 : 7;
-    const link = (tab, label) => `<a class="src-link" data-jump-tab="${tab}" title="Change it in ${label}">↗ ${label}</a>`;
-    let actions;
-    if (!isInvest) actions = link(s.type === "income" ? "income" : "planned-expenses", s.type === "income" ? "Income" : "Planned Expenses");
-    else if (legacy) actions = `<button type="button" class="btn btn-sm" data-move-seg="${s.id}" title="Make this a holding on the Investments tab, so it's changed there like the rest">Move to Investments</button> <button class="btn-mini danger" data-del-seg="${s.id}" title="Remove this row">×</button>`;
-    else actions = (src ? link(src.tab, src.tabLabel) + " " : "") + (cat ? link("settings", "Settings") : "");
-    return `
-      <tr data-seg-id="${s.id}" class="seg-base-row ${isExpanded ? 'expanded' : ''}">
-        <td>
-          <button class="btn-expand" data-toggle-seg="${s.id}" title="${isExpanded ? 'Hide' : 'Change single years'}">${isExpanded ? '▼' : '▶'}</button>
-          <span class="seg-name">${escapeHtml(s.name || "")}</span>${legacy ? ` <span class="muted small">(made on this tab before)</span>` : ""}${(appData.projection_segment_yearly || []).some(o => String(o.segment_id) === String(s.id) && (isCarryRule(o) || (hasValue(o.annual_amount) && Number(o.year) >= new Date().getFullYear()))) ? ` <span class="rule-tag" title="Some years have their own amounts: click ▶">own amounts for some years</span>` : ""}
-        </td>
-        ${cols}
-        <td>${ro(s.start_year || "—", isInvest ? "" : endTitle)}</td>
-        <td>${ro(s.end_year || "—", endTitle)}</td>
-        <td class="actions">${actions}</td>
-      </tr>
-      ${isExpanded ? `<tr class="seg-detail-row"><td colspan="${colspan}">${renderYearDetail(s)}</td></tr>` : ''}
-    `;
-  };
-
-  const renderInvestmentGroup = (list) => {
-    const total = list.reduce((sum, s) => sum + effectiveAnnual(s), 0);
-    const totalBal = list.reduce((sum, s) => sum + Number(s.current_balance || 0), 0);
-    return `
-      <div class="seg-group">
-        <div class="seg-group-header">
-          <h4>Investments (${list.length}) · Current ${fmtINR(totalBal)} · Yearly contributions ${fmtINR(total)}</h4>
-          <span class="muted small">From <a href="#" data-jump-tab="investments">Investments</a>, <a href="#" data-jump-tab="real-estate">Real Estate</a> and <a href="#" data-jump-tab="settings">Settings → Investment categories</a></span>
-        </div>
-        <div class="table-scroll">
-          <table class="data-table seg-table">
-            <thead><tr>
-              <th>Category</th>
-              <th class="num">Current Balance ₹L</th>
-              <th class="num">Annual Contribution ₹L</th>
-              <th class="num">Return %</th>
-              <th class="num">SIP step-up %</th>
-              <th class="num">Start</th>
-              <th class="num">End</th>
-              <th></th>
-            </tr></thead>
-            <tbody>${list.map(renderSegmentRow).join("")}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  };
-
-  const renderFlowGroup = (label, list, type) => {
-    const total = list.reduce((sum, s) => sum + effectiveAnnual(s), 0);
-    const tab = type === "income" ? "income" : "planned-expenses";
-    return `
-      <div class="seg-group">
-        <div class="seg-group-header">
-          <h4>${label} (${list.length}) · Base annual ${fmtINR(total)}</h4>
-          <span class="muted small">From the <a href="#" data-jump-tab="${tab}">${type === "income" ? "Income" : "Planned Expenses"} tab</a></span>
-        </div>
-        <div class="table-scroll">
-          <table class="data-table seg-table">
-            <thead><tr>
-              <th>Name</th>
-              <th class="num">Monthly ₹L</th>
-              <th class="num">Annual ₹L</th>
-              <th class="num">YoY %</th>
-              <th class="num">Start</th>
-              <th class="num">End</th>
-              <th></th>
-            </tr></thead>
-            <tbody>${list.map(renderSegmentRow).join("")}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  };
-
-  container.innerHTML = `
-    <div class="muted small" style="margin-bottom:8px">Your plan, built from your other tabs: follow ↗ on a row to change it there. Click ▶ to change a single year (that year then stays as you set it).</div>
-    ${renderFlowGroup("Income", groups.income, "income")}
-    ${renderInvestmentGroup(groups.investment)}
-    ${renderFlowGroup("Expenses", groups.expense, "expense")}
-  `;
-
-  // Wire expand toggles
+/* -------- ▶ year by year, on the Income, Planned Expenses, Investments and Real Estate tabs -------- */
+let expandedSegmentId = null; // the row whose year-by-year table is open
+function yearToggleBtn(s) {
+  const open = String(s.id) === String(expandedSegmentId);
+  return `<button type="button" class="btn-expand" data-toggle-seg="${s.id}" title="${open ? "Hide the years" : "Change amounts year by year"}" aria-expanded="${open}">${open ? "▼" : "▶"}</button>`;
+}
+function yearDetailRow(s, colspan) {
+  return String(s.id) === String(expandedSegmentId) ? `<tr class="seg-detail-row"><td colspan="${colspan}">${renderYearDetail(s)}</td></tr>` : "";
+}
+function ownAmountsTag(s) {
+  const y = new Date().getFullYear();
+  const has = (appData.projection_segment_yearly || []).some(o => String(o.segment_id) === String(s.id) &&
+    (isCarryRule(o) || (Number(o.year) > y && (hasValue(o.annual_amount) || hasValue(o.return_pct)))));
+  return has ? ` <span class="rule-tag" title="Some years have their own amounts: click ▶">own amounts for some years</span>` : "";
+}
+function wireYearToggles(container, rerender) {
   container.querySelectorAll("[data-toggle-seg]").forEach(btn => {
     btn.onclick = (e) => {
       e.stopPropagation();
       const id = btn.dataset.toggleSeg;
-      expandedSegmentId = (String(expandedSegmentId) === String(id)) ? null : id;
-      renderSegmentsEditor();
+      expandedSegmentId = String(expandedSegmentId) === String(id) ? null : id;
+      rerender();
     };
   });
-  // Rows typed on the Future tab before: move to the Investments tab, or remove
-  container.querySelectorAll("[data-move-seg]").forEach(btn => {
+  wireYearDetailInputs(container);
+}
+// Investments by category (Investments and Real Estate tabs): what the plan uses, with ▶ for single years
+function renderCategoryPlan(el, list, rerender) {
+  if (!el) return;
+  if (!list.length) { el.innerHTML = `<p class="muted small">Nothing yet: add a holding first.</p>`; return; }
+  const all = appData.projection_segments || [];
+  const row = (s) => {
+    const src = holdingSourceFor(s, all), cat = categoryForSegment(s, all);
+    const legacy = !src && segRole(s) !== "annuity" && !/^Auto-created/.test(s.notes || "");
+    const fromHoldings = s.contrib_source === "holdings";
+    const until = cat && !cat.noContrib ? (hasValue(cat.until) ? String(cat.until) : `When you stop (${s.end_year || "—"})`) : String(s.end_year || "—");
+    const contribTitle = src ? (fromHoldings ? `Total Annual Contrib of ${src.holdingsText}.` : `Saved plan value: none of these ${src.tab === "real-estate" ? "properties" : "holdings"} has an Annual Contrib yet.`)
+      : legacy ? "Typed on the Future tab before. Move it to your holdings to change it." : "";
+    const retTitle = cat ? (src && src.tab === "investments" && src.count ? `Average Return % of your ${src.holdingsText}, by value; blank ones use ${cat.name}'s default (${Number(cat.return_pct)}%) from Settings.` : `${cat.name}'s default return, from Settings.`) : "";
+    return `<tr data-seg-id="${s.id}">
+      <td>${yearToggleBtn(s)} <span class="seg-name">${escapeHtml(s.name || "")}</span>${ownAmountsTag(s)}${legacy ? ` <span class="muted small">(made on the Future tab before)</span>` : ""}</td>
+      <td class="num">${toLakh(s.current_balance)}</td>
+      <td class="num${src && !fromHoldings && effectiveAnnual(s) > 0 ? " legacy-num" : ""}" title="${escapeHtml(contribTitle)}">${toLakh(effectiveAnnual(s))}</td>
+      <td class="num" title="${escapeHtml(retTitle)}">${Number(s.return_pct || 0)}</td>
+      <td class="num">${Number(s.yoy_growth_pct || 0)}</td>
+      <td class="num">${escapeHtml(until)}</td>
+      <td class="actions">${legacy ? `<button type="button" class="btn btn-sm" data-move-seg="${s.id}" title="Make this a holding, so it's changed like the rest">Move to holdings</button> <button class="btn-mini danger" data-del-seg="${s.id}" title="Remove this row">×</button>` : (cat ? `<a class="src-link" data-jump-tab="settings" title="Default return, step-up and contribute-until">↗ Settings</a>` : "")}</td>
+    </tr>${yearDetailRow(s, 7)}`;
+  };
+  el.innerHTML = `<div class="table-scroll"><table class="data-table seg-table cat-plan-table">
+    <thead><tr><th>Category</th><th class="num">Current ₹L</th><th class="num">Yearly contribution ₹L</th><th class="num">Return %</th><th class="num">SIP step-up %</th><th class="num">Contribute until</th><th></th></tr></thead>
+    <tbody>${list.map(row).join("")}</tbody></table></div>`;
+  wireYearToggles(el, rerender);
+  el.querySelectorAll("[data-move-seg]").forEach(btn => {
     btn.onclick = () => {
       const seg = appData.projection_segments.find(s => String(s.id) === String(btn.dataset.moveSeg));
       if (seg) moveSegmentToHoldings(seg);
     };
   });
-  container.querySelectorAll("[data-del-seg]").forEach(btn => {
+  el.querySelectorAll("[data-del-seg]").forEach(btn => {
     btn.onclick = () => {
       if (!confirm("Remove this row and its single-year changes from your plan?")) return;
       const id = btn.dataset.delSeg;
       appData.projection_segments = appData.projection_segments.filter(s => String(s.id) !== String(id));
       appData.projection_segment_yearly = appData.projection_segment_yearly.filter(o => String(o.segment_id) !== String(id));
       saveAll();
-      renderProjections();
+      rerender();
     };
   });
-  // Wire year-detail inputs
-  wireYearDetailInputs(container);
 }
 
 // A row typed on the Future tab before becomes a holding on the Investments tab (and a category in Settings
@@ -3175,8 +3119,8 @@ function renderYearDetail(seg) {
 }
 
 function wireYearDetailInputs(container) {
-  // After adding or removing a "from this year on" rule, redraw the rows (▶ stays open) and the plan
-  const refresh = () => { renderSegmentsEditor(); reprojectAndRefresh(); };
+  // After adding or removing a "from this year on" rule, redraw the tab you're on (▶ stays open)
+  const refresh = () => { renderAll(); };
   container.querySelectorAll("[data-rule-apply]").forEach(btn => {
     btn.onclick = () => {
       const form = btn.closest(".year-rule-form");
@@ -3231,7 +3175,7 @@ function wireYearDetailInputs(container) {
         ov[field] = inp.dataset.lakh === "1" ? n * 100000 : n;
       }
       saveAll();
-      // Refresh expanded detail in-place + projection
+      // Refresh the year table in place
       const seg = appData.projection_segments.find(s => String(s.id) === String(segId));
       if (seg) {
         const detailTd = inp.closest(".seg-detail-row")?.querySelector("td");
@@ -3240,7 +3184,6 @@ function wireYearDetailInputs(container) {
           wireYearDetailInputs(detailTd);
         }
       }
-      reprojectAndRefresh();
     });
   });
   container.querySelectorAll("[data-clear-year]").forEach(btn => {
@@ -3259,7 +3202,6 @@ function wireYearDetailInputs(container) {
           wireYearDetailInputs(detailTd);
         }
       }
-      reprojectAndRefresh();
     };
   });
 }
@@ -3679,6 +3621,35 @@ function categoryReturnFor(cat, src) {
   });
   return w > 0 ? Math.round(sum / w * 100) / 100 : d;
 }
+// Yearly contributions saved on the Future tab before holdings had their own "Annual Contrib": put them on
+// the holdings (split by current value when a category has several), so the Investments and Real Estate tabs
+// show what the plan uses. The plan doesn't change. Returns what was moved.
+function moveSavedContributionsToHoldings() {
+  const segs = appData.projection_segments || [];
+  const moved = [];
+  segs.forEach(seg => {
+    if (seg.type !== "investment" || seg.contrib_source === "holdings") return;
+    const amt = Math.round(effectiveAnnual(seg));
+    if (!(amt > 0)) return;
+    const src = holdingSourceFor(seg, segs);
+    if (!src || src.contribSetCount > 0 || !src.rows.length) return;
+    const isRE = src.tab === "real-estate";
+    const val = (r) => Math.max(0, Number(isRE ? r.current_value : r.current_value_lakh) || 0);
+    const total = src.rows.reduce((t, r) => t + val(r), 0);
+    const order = src.rows.slice().sort((a, b) => val(b) - val(a));
+    let given = 0;
+    order.slice(1).forEach(r => {
+      const share = Math.round(amt * (total > 0 ? val(r) / total : 1 / order.length) / 1000) * 1000;
+      given += share;
+      if (isRE) r.annual_contribution = share; else r.annual_contribution_lakh = share / 100000;
+    });
+    const rest = amt - given;                                   // the largest holding gets the rest
+    if (isRE) order[0].annual_contribution = rest; else order[0].annual_contribution_lakh = Math.round(rest / 10) / 10000;
+    moved.push(`${src.label} ${fmtINR(amt)}`);
+  });
+  return moved;
+}
+
 // When your data first loads: save what each built-in category uses today (from its Future row)
 function ensureInvestmentCategorySettings() {
   const A = appData.assumptions || {};
@@ -5058,11 +5029,14 @@ function init() {
 // Called once data is in place (after sign-in, or when sample data starts)
 function onVaultDataReady() {
   // Built-in investment categories take over the return, step-up and stop year their Future rows use today
-  let seeded = false;
+  let seeded = false, moved = [];
   try { seeded = ensureInvestmentCategorySettings(); } catch (e) { console.warn("categories:", e); }
+  // Contributions saved on the Future tab before move onto the holdings
+  try { moved = moveSavedContributionsToHoldings(); } catch (e) { console.warn("contributions:", e); }
   // Bring Future rows up to date from holdings first, so this month's snapshot uses the right net worth
   try { autoSyncSegmentBalances(); } catch (e) { console.warn("sync before snapshot failed:", e); }
-  if (seeded) saveAll();
+  if (seeded || moved.length) saveAll();
+  if (moved.length) setTimeout(() => toast(`Your yearly contributions are now on your holdings (Annual Contrib): ${moved.join(", ")}. Your plan is the same.`), 600);
   takeNetWorthSnapshot(false);   // auto-snapshot net worth once per month (skips if no data)
   renderAll();                   // empty state shows a welcome card with an opt-in to load sample data
 }

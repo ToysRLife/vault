@@ -148,47 +148,33 @@
         </div>
       </div>
 
-      <!-- Path to Financial Independence -->
-      <section class="fi-panel card">
-        <div class="fi-panel-head">
-          <div>
-            <h3>Path to Financial Independence</h3>
-            <span class="fi-panel-sub" id="fi-sub">Worked out from your Future tab, year by year</span>
-          </div>
+      <!-- Financial independence: key numbers (the full card is on the Future tab) -->
+      <div class="fi-kpi-head">
+        <h3>Financial independence</h3>
+        <a href="#" data-jump-tab="projections">Details, settings and what-ifs on the Future tab →</a>
+      </div>
+      <div class="hero-kpi-grid fi-kpis" data-jump-tab="projections" title="Open the Future tab for how this is worked out">
+        <div class="hero-card">
+          <div class="hero-card-label">FI Number Today</div>
+          <div class="hero-card-value" id="dash-fi-number">—</div>
+          <div class="hero-card-meta" id="dash-fi-number-meta"></div>
         </div>
-        <div class="fi-metrics">
-          <div class="fi-metric">
-            <div class="fi-label">FI Number Today</div>
-            <div class="fi-value" id="fi-number">—</div>
-            <div class="fi-meta" id="fi-number-meta">Money you can use, needed to stop working now</div>
-          </div>
-          <div class="fi-metric">
-            <div class="fi-label">Years to FI</div>
-            <div class="fi-value" id="years-to-fi">—</div>
-            <div class="fi-meta" id="years-to-fi-meta"></div>
-          </div>
-          <div class="fi-metric">
-            <div class="fi-label">FI Coverage</div>
-            <div class="fi-value" id="fi-coverage-big">—</div>
-            <div class="fi-meta" id="fi-coverage-meta"></div>
-          </div>
-          <div class="fi-metric">
-            <div class="fi-label">FI Year</div>
-            <div class="fi-value" id="fi-year">—</div>
-            <div class="fi-meta" id="fi-year-meta"></div>
-          </div>
+        <div class="hero-card">
+          <div class="hero-card-label">FI Year</div>
+          <div class="hero-card-value" id="dash-fi-year">—</div>
+          <div class="hero-card-meta" id="dash-fi-year-meta"></div>
         </div>
-        <div class="fi-progress" title="FI Coverage">
-          <div class="fi-progress-bar" id="fi-progress-bar"></div>
-          <div class="fi-progress-label" id="fi-progress-label">0%</div>
+        <div class="hero-card">
+          <div class="hero-card-label">Years to FI</div>
+          <div class="hero-card-value" id="dash-years-to-fi">—</div>
+          <div class="hero-card-meta" id="dash-years-to-fi-meta"></div>
         </div>
-        <div class="fi-plan" id="fi-plan" role="status"></div>
-        <div class="fi-change" id="fi-change" role="status" hidden></div>
-        <details class="fi-details" id="fi-details">
-          <summary>How this is worked out · change what counts</summary>
-          <div class="fi-details-body" id="fi-details-body"></div>
-        </details>
-      </section>
+        <div class="hero-card">
+          <div class="hero-card-label">FI Coverage</div>
+          <div class="hero-card-value" id="dash-fi-coverage">—</div>
+          <div class="hero-card-meta" id="dash-fi-coverage-meta"></div>
+        </div>
+      </div>
 
       <!-- Secondary investor metrics -->
       <div class="kpi-grid">
@@ -220,11 +206,6 @@
         <div class="kpi card">
           <div class="kpi-label">Plan Variance</div>
           <div class="kpi-value" id="kpi-variance">—</div>
-        </div>
-        <div class="kpi card">
-          <div class="kpi-label">FI Target Coverage</div>
-          <div class="kpi-value" id="kpi-fi-coverage">—</div>
-          <div class="kpi-meta">25× annual expense rule</div>
         </div>
       </div>
 
@@ -311,10 +292,14 @@
       <div class="card">
         <div class="card-head">
           <h3>Holdings</h3>
-          <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add each year. The Future tab totals both by category.</span>
+          <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add this year. Each category's totals are below.</span>
         </div>
         <div class="table-scroll"><table id="tbl-investments" class="data-table"></table></div>
         <p class="muted small" id="inv-return-defaults"></p>
+      </div>
+      <div class="card" id="inv-plan-card">
+        <div class="card-head"><h3>Contributions &amp; returns by year</h3><span class="card-sub">Your holdings added up by category, as your plan uses them. ▶ changes a single year or sets a new amount from a year on.</span></div>
+        <div id="inv-plan"></div>
       </div>
     </section>
 
@@ -366,6 +351,10 @@
         <div class="card-head"><h3>Properties</h3></div>
         <div class="table-scroll"><table id="tbl-real-estate" class="data-table"></table></div>
       </div>
+      <div class="card" id="re-plan-card">
+        <div class="card-head"><h3>Contributions &amp; returns by year</h3><span class="card-sub">Your properties added up, as your plan uses them. ▶ changes a single year or sets a new amount from a year on.</span></div>
+        <div id="re-plan"></div>
+      </div>
     </section>
 
     <!-- INCOME (source of truth for income projection) -->
@@ -383,7 +372,7 @@
       </div>
       <div class="summary-row" id="income-summary"></div>
       <div class="card">
-        <div class="card-head"><h3>Income Sources</h3><span class="card-sub">Each row supports monthly OR annual entry · auto-syncs both</span></div>
+        <div class="card-head"><h3>Income Sources</h3><span class="card-sub">Monthly or annual, either one · ▶ changes a single year or sets a new amount from a year on</span></div>
         <div id="income-list"></div>
       </div>
       <div class="card">
@@ -406,7 +395,7 @@
       </div>
       <div class="summary-row" id="planned-exp-summary"></div>
       <div class="card">
-        <div class="card-head"><h3>Expense Items</h3><span class="card-sub">Each row supports monthly OR annual entry · YoY growth + start/end year for accurate projection</span></div>
+        <div class="card-head"><h3>Expense Items</h3><span class="card-sub">Monthly or annual, either one · YoY growth and start/end year · ▶ changes a single year or sets a new amount from a year on</span></div>
         <div id="planned-expenses-list"></div>
       </div>
     </section>
@@ -546,6 +535,48 @@
           <button class="btn primary" id="btn-export-projections">Export Projections</button>
         </div>
       </div>
+      <!-- Path to Financial Independence (moved from the Dashboard) -->
+      <section class="fi-panel card">
+        <div class="fi-panel-head">
+          <div>
+            <h3>Path to Financial Independence</h3>
+            <span class="fi-panel-sub" id="fi-sub">Worked out from your Future tab, year by year</span>
+          </div>
+        </div>
+        <div class="fi-metrics">
+          <div class="fi-metric">
+            <div class="fi-label">FI Number Today</div>
+            <div class="fi-value" id="fi-number">—</div>
+            <div class="fi-meta" id="fi-number-meta">Money you can use, needed to stop working now</div>
+          </div>
+          <div class="fi-metric">
+            <div class="fi-label">Years to FI</div>
+            <div class="fi-value" id="years-to-fi">—</div>
+            <div class="fi-meta" id="years-to-fi-meta"></div>
+          </div>
+          <div class="fi-metric">
+            <div class="fi-label">FI Coverage</div>
+            <div class="fi-value" id="fi-coverage-big">—</div>
+            <div class="fi-meta" id="fi-coverage-meta"></div>
+          </div>
+          <div class="fi-metric">
+            <div class="fi-label">FI Year</div>
+            <div class="fi-value" id="fi-year">—</div>
+            <div class="fi-meta" id="fi-year-meta"></div>
+          </div>
+        </div>
+        <div class="fi-progress" title="FI Coverage">
+          <div class="fi-progress-bar" id="fi-progress-bar"></div>
+          <div class="fi-progress-label" id="fi-progress-label">0%</div>
+        </div>
+        <div class="fi-plan" id="fi-plan" role="status"></div>
+        <div class="fi-change" id="fi-change" role="status" hidden></div>
+        <details class="fi-details" id="fi-details">
+          <summary>How this is worked out · change what counts</summary>
+          <div class="fi-details-body" id="fi-details-body"></div>
+        </details>
+      </section>
+
       <div class="card">
         <div class="card-head"><h3>Global Assumptions</h3></div>
         <div class="form-grid">
@@ -561,7 +592,7 @@
           <button class="btn primary" id="btn-run-projection">Recompute</button>
           <button class="btn ghost" id="btn-unlock-all-years">Clear Year Locks</button>
         </div>
-        <p class="muted small" style="margin-top:6px"><b>How the plan runs:</b> At the rebalance year, all Equity moves to FD (cuts sequence-of-returns risk). PF/NPS can't be spent before the unlock year (age 60); then it splits: the annuity portion buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. When income doesn't cover expenses and contributions, the gap comes out of money you can use: never PF/NPS before it unlocks, and never property you keep (choose which on the Dashboard's FI card). Income left over is treated as spent unless you choose Savings. Tax on gains, interest and pension is included (FY 2026-27 rules).</p>
+        <p class="muted small" style="margin-top:6px"><b>How the plan runs:</b> At the rebalance year, all Equity moves to FD (cuts sequence-of-returns risk). PF/NPS can't be spent before the unlock year (age 60); then it splits: the annuity portion buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. When income doesn't cover expenses and contributions, the gap comes out of money you can use: never PF/NPS before it unlocks, and never property you keep (choose which on the FI card above). Income left over is treated as spent unless you choose Savings. Tax on gains, interest and pension is included (FY 2026-27 rules).</p>
         <div class="toggle-row">
           <label class="toggle-switch">
             <input type="checkbox" id="real-return-toggle">
@@ -569,21 +600,10 @@
             <span class="toggle-label">Show in today's purchasing power <span class="muted small">(divide by inflation each year)</span></span>
           </label>
         </div>
-        <p class="muted small">Net worth = all investment balances, each growing at its own ROI. Each year, income pays for expenses and the contributions above; anything left is treated as spent unless you choose Savings. When income falls short, the gap comes out of money you can use (the Can use column), including the tax on what's sold (the Tax column). Tax settings and the order money is spent in are on the Dashboard's FI card. Click ▶ on any segment to set per-year overrides.</p>
+        <p class="muted small">Net worth = all investment balances, each growing at its own ROI. Each year, income pays for expenses and the contributions above; anything left is treated as spent unless you choose Savings. When income falls short, the gap comes out of money you can use (the Can use column), including the tax on what's sold (the Tax column). Tax settings and the order money is spent in are on the FI card above. Your plan comes from the Income, Planned Expenses, Investments and Real Estate tabs; to change a single year or set a new amount from a year on, use ▶ on a row there.</p>
       </div>
       <div class="card">
-        <div class="card-head">
-          <h3>Segments — Income, Investments, Expenses</h3>
-          <span class="card-sub">Income managed in <a href="#" data-jump-tab="income">Income tab</a> · Expenses managed in <a href="#" data-jump-tab="planned-expenses">Planned Expenses tab</a> · Investments come from <a href="#" data-jump-tab="investments">Investments</a>, <a href="#" data-jump-tab="real-estate">Real Estate</a> and <a href="#" data-jump-tab="settings">Settings</a></span>
-        </div>
-        <div class="row" style="margin-bottom:14px">
-          <button class="btn ghost" id="btn-sync-investments">↻ Sync Investments from Holdings</button>
-          <span class="muted small" style="align-self:center">Updates every row from your holdings, properties and Settings → Investment categories (this also happens on its own).</span>
-        </div>
-        <div id="segments-editor"></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Net Worth Projection</h3></div>
+        <div class="card-head"><h3>Net Worth Projection</h3><span class="card-sub" id="proj-fi-note"></span></div>
         <canvas id="chart-projection"></canvas>
       </div>
 
