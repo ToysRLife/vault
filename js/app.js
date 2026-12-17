@@ -1290,11 +1290,13 @@ function renderFIPanel(fi) {
     setIf("#fi-year", String(fi.stopAfter + 1));
     const a = ageIn(fi.stopAfter + 1);
     setIf("#fi-year-meta", a == null ? "Add your birth year below to see your age" : "Age " + a);
-  } else {
-    setIf("#years-to-fi", "—");
-    setIf("#years-to-fi-meta", `Money runs short even working through ${fi.lastWork}`);
+  }
+  const fx = fi.stopAfter == null ? fiFixes(fi) : null;
+  if (fx) {
+    setIf("#years-to-fi", "Not yet");
+    setIf("#years-to-fi-meta", fx.short ? `Money runs out in ${fx.short.year}${ageP(fx.short.year)}, even working through ${fx.tryStop}` : `Not within your work years (to ${fi.lastWork})`);
     setIf("#fi-year", "—");
-    setIf("#fi-year-meta", "Work longer, spend less or count more property");
+    setIf("#fi-year-meta", fx.fixes.length ? `See below: ${fx.fixes.length} way${fx.fixes.length === 1 ? "" : "s"} to fix it` : "See below for why");
   }
 
   const cov = fi.coverage;
@@ -1307,7 +1309,18 @@ function renderFIPanel(fi) {
 
   if (planEl) {
     const last = fi.plan[fi.plan.length - 1];
-    if (fi.planShort) {
+    if (fx) {
+      planEl.className = "fi-plan fi-plan-warn fi-why";
+      planEl.innerHTML = fiWhyHtml(fi, fx);
+      planEl.querySelectorAll("[data-fi-fix]").forEach(btn => btn.addEventListener("click", () => {
+        const f = fx.fixes[Number(btn.dataset.fiFix)];
+        if (!f || !f.apply) return;
+        appData.assumptions = Object.assign({}, appData.assumptions, f.apply);
+        saveAll();
+        renderAll();
+        toast("Saved. Your plan now uses this change; you can undo it under “How this is worked out”.");
+      }));
+    } else if (fi.planShort) {
       const s = fi.planShort;
       planEl.className = "fi-plan fi-plan-warn";
       planEl.innerHTML = `<b>Your plan as entered runs short in ${s.year}${ageP(s.year)}.</b> The money you can use runs out, leaving ${fmtINR(s.unpaid)} of that year's expenses unpaid.`;
@@ -2311,6 +2324,7 @@ const rentShare = (s) => (/\brent/i.test(s.name || "") ? 0.7 : 1);   // rent: 30
 // opts.randomReturn(seg, year): a return to use instead of the expected one (Monte Carlo)
 // opts.honourLocks: use the year totals you locked in the projection table
 // opts.noTax: ignore tax for this run
+// opts.expenseScale: multiply every expense by this (for "how much less would I need to spend?")
 function simulatePlan(opts = {}) {
   const A = appData.assumptions || {};
   const segs = appData.projection_segments || [];
@@ -2328,6 +2342,7 @@ function simulatePlan(opts = {}) {
   const TX = taxSettings();
   const taxOn = TX.on && !opts.noTax;
   const lastWork = lastWorkYear(stopAfter);
+  const expScale = opts.expenseScale == null ? 1 : Math.max(0, Number(opts.expenseScale));
 
   const buckets = [];
   inv.forEach(s => {
@@ -2409,7 +2424,7 @@ function simulatePlan(opts = {}) {
         income += v;
         if (taxOn && retired && !isWorkIncome(s)) otherTaxable += v * rentShare(s);
       });
-      expenses.forEach(s => { expense += contribAtYear(s, year); });
+      expenses.forEach(s => { expense += contribAtYear(s, year) * expScale; });
       buckets.forEach(b => { if (b.role === "annuity") pension += b.bal * annuityRate(b); });
       if (taxOn && pension > 0) {
         if (retired) otherTaxable += pension;
@@ -2581,6 +2596,144 @@ function fiAnalysis() {
     unlockYear: retirementUnlockYear(), annuityPct: annuityShare() * 100,
     propertyShare: sellablePropertyShare(), loansCleared: loansWithoutEmiRow()
   };
+}
+
+// Tries a change to your plan without keeping it: runs fn with the change, then puts everything back.
+function withPlanChanges(change, fn) {
+  const keepA = appData.assumptions, keepS = appData.projection_segments;
+  try {
+    if (change.assumptions) appData.assumptions = Object.assign({}, keepA, change.assumptions);
+    if (change.segments) appData.projection_segments = change.segments(keepS || []);
+    return fn();
+  } finally {
+    appData.assumptions = keepA;
+    appData.projection_segments = keepS;
+  }
+}
+// The earliest year you could stop working and never run short (the same test as fiAnalysis), or null
+function earliestStopYear(simOpts = {}) {
+  const A = appData.assumptions || {};
+  const start = new Date().getFullYear();
+  const end = start + Math.max(1, Number(A.years) || 40);
+  const last = Math.min(lastWorkYear(), end - 1);
+  const ok = (w) => !simulatePlan(Object.assign({ payOffLoans: true, stopAfter: w }, simOpts)).some(r => r.unpaid > 0);
+  if (last < start || !ok(last)) return null;
+  for (let w = start; w < last; w++) if (ok(w)) return w;
+  return last;
+}
+// When there's no FI year: why, what's behind it, and single changes that would give you one.
+// Every change listed was tried on your plan; "apply" is what the "Use this" button saves.
+function fiFixes(fi) {
+  const A = appData.assumptions || {};
+  const segs = appData.projection_segments || [];
+  const start = fi.start, end = fi.end;
+  const tryStop = Math.max(start, Math.min(fi.lastWork, end - 1));
+  const short = simulatePlan({ payOffLoans: true, stopAfter: tryStop }).find(r => r.unpaid > 0) || null;
+  const okAtStop = (simOpts = {}) => !simulatePlan(Object.assign({ payOffLoans: true, stopAfter: tryStop }, simOpts)).some(r => r.unpaid > 0);
+  const work = segs.filter(s => s.type === "income" && isWorkIncome(s) && effectiveAnnual(s) > 0);
+  const tx = fi.tax || taxSettings();
+  const infl = Number(A.inflation_pct) || 6;
+  const ageP = (y) => (ageIn(y) == null ? "" : ` (age ${ageIn(y)})`);
+  const drivers = [], fixes = [];
+  const tryFix = (text, change, extra = {}) => {
+    const y = withPlanChanges(change, () => earliestStopYear(extra.simOpts));
+    if (y != null) fixes.push({ text, year: y + 1, apply: extra.apply || null, hint: extra.hint || "" });
+    return y;
+  };
+
+  // What's behind it
+  if (tx.on) {
+    const y = withPlanChanges({ assumptions: { tax_on: false } }, () => earliestStopYear());
+    drivers.push(`Tax comes to ${fmtINR(fi.taxPlanTotal || 0)} over your plan.` + (y != null ? ` Without tax you'd be financially independent in ${y + 1}, so tax is what tips it over.` : ""));
+  }
+  const rebalYr = Number(A.rebalance_year) || 0;
+  const liquidSeg = (re) => segs.find(s => s.type === "investment" && segRole(s) === "liquid" && re.test(s.name || ""));
+  const eqSeg = liquidSeg(/\bequity\b/i), fdSeg = liquidSeg(/\bfd\b|fixed\s*income/i);
+  const moves = rebalYr > start && rebalYr < end && eqSeg && fdSeg && (Number(eqSeg.current_balance) > 0 || effectiveAnnual(eqSeg) > 0);
+  if (moves) {
+    const fdRet = Number(fdSeg.return_pct || 0);
+    if (fdRet - infl < 2) drivers.push(`From ${rebalYr}${ageP(rebalYr)} all your equity moves to FD, which earns ${fdRet}% a year while prices rise ${infl}%. After that your money grows ${fdRet <= infl ? "more slowly than" : "only a little faster than"} your expenses.`);
+  }
+
+  // Single changes that would fix it, settings first (they get a "Use this" button)
+  const surplus = fi.plan.find((r, i) => i > 0 && r.working && r.income - r.expense - r.contrib > 0);
+  if (A.leftover !== "savings" && surplus) {
+    tryFix(`Save the income left over before you stop (${fmtINR(surplus.income - surplus.expense - surplus.contrib)} in ${surplus.year}) instead of treating it as spent`,
+      { assumptions: { leftover: "savings" } }, { apply: { leftover: "savings" } });
+  }
+  const ORDER_TEXT = { fd_first: "Spend FD & savings first, so your equity keeps growing for longer", proportional: "Spend a bit of everything, in proportion", equity_first: "Spend equity first" };
+  for (const o of ["fd_first", "proportional", "equity_first"]) {
+    if (o !== tx.order && tryFix(ORDER_TEXT[o], { assumptions: { withdraw_order: o } }, { apply: { withdraw_order: o } }) != null) break;
+  }
+  if (moves) {
+    let later = null;
+    for (let y = rebalYr + 1; y < end && later == null; y++) {
+      if (withPlanChanges({ assumptions: { rebalance_year: y } }, () => okAtStop())) later = y;
+    }
+    if (later != null) tryFix(`Move equity to FD in ${later}${ageP(later)} instead of ${rebalYr}`, { assumptions: { rebalance_year: later } }, { apply: { rebalance_year: later } });
+  }
+  const kept = (appData.real_estate || []).filter(p => !propertyForFI(p) && Number(p.current_value) > 0);
+  if (kept.length) {
+    const use = Object.assign({}, A.fi_property_use || {});
+    kept.forEach(p => { use[String(p.id)] = true; });
+    tryFix(`Count ${kept.map(p => p.property || "your property").join(", ")} as property you'd sell`, { assumptions: { fi_property_use: use } }, { apply: { fi_property_use: use } });
+  }
+  const by = birthYear(), endAge = ageIn(end);
+  if (by && endAge != null) {
+    for (const age of [95, 90, 85]) {
+      if (age >= endAge || by + age <= tryStop + 1) continue;
+      const yrs = by + age - start;
+      if (tryFix(`Plan until age ${age} (${by + age}) instead of ${endAge}`, { assumptions: { years: yrs } }, { apply: { years: yrs } }) != null) break;
+    }
+  } else {
+    const cur = Math.max(1, Number(A.years) || 40);
+    for (const cut of [5, 10]) {
+      const yrs = cur - cut;
+      if (start + yrs <= tryStop + 1) break;
+      if (tryFix(`Plan for ${yrs} years (until ${start + yrs}) instead of ${cur}`, { assumptions: { years: yrs } }, { apply: { years: yrs } }) != null) break;
+    }
+  }
+  // Changes you make on the Future tab
+  if (fi.expenseNow > 0 && okAtStop({ expenseScale: 0.5 })) {
+    let lo = 0.5, hi = 1;                                   // spending lo× works, hi× doesn't
+    for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (okAtStop({ expenseScale: m })) lo = m; else hi = m; }
+    const pct = Math.min(50, Math.max(1, Math.ceil((1 - lo) * 100)));
+    tryFix(`Spend ${pct}% less: about ${fmtINR(fi.expenseNow * pct / 100)} a year less at today's prices`, {},
+      { simOpts: { expenseScale: 1 - pct / 100 }, hint: "Lower your expenses on the Future tab" });
+  }
+  const lw = lastWorkYear();
+  if (work.length && lw < end - 1) {
+    const extendTo = (Y) => (list) => list.map(s => {
+      if ((Number(s.end_year) || 0) !== lw) return s;
+      const keepsGoing = (s.type === "income" && isWorkIncome(s)) || (s.type === "investment" && effectiveAnnual(s) > 0);
+      return keepsGoing ? Object.assign({}, s, { end_year: Y }) : s;
+    });
+    for (let y = lw + 1; y < Math.min(end, lw + 21); y++) {
+      if (withPlanChanges({ segments: extendTo(y) }, () => !simulatePlan({ payOffLoans: true, stopAfter: y }).some(r => r.unpaid > 0))) {
+        fixes.push({ text: `Keep working until ${y}${ageP(y)}: ${y - lw} more year${y - lw === 1 ? "" : "s"} of ${work.map(s => s.name || "work income").join(", ")}`,
+          year: y + 1, apply: null, hint: "Change the end year of your work income (and SIPs) on the Future tab" });
+        break;
+      }
+    }
+  }
+  return { tryStop, short, work, drivers, fixes };
+}
+
+// The "why" box on the FI card when there's no FI year
+function fiWhyHtml(fi, fx) {
+  const ageP = (y) => (ageIn(y) == null ? "" : ` (age ${ageIn(y)})`);
+  const names = fx.work.map(s => escapeHtml(s.name || "")).join(", ");
+  const runsOut = fx.short ? `the money you can use runs out in ${fx.short.year}${ageP(fx.short.year)}, leaving ${fmtINR(fx.short.unpaid)} of that year's expenses unpaid` : "";
+  let why;
+  if (!fx.work.length) why = `You have no work income on the Future tab, so Vault checks whether your money lasts from today${runsOut ? `: ${runsOut}` : ""}.`;
+  else if (fi.lastWork >= fi.end) why = `Your work income (${names}) runs to the end of your plan, so the latest you could stop is ${fx.tryStop}${runsOut ? `, and even then ${runsOut}` : ""}.`;
+  else why = `Your work income on the Future tab (${names}) ends in ${fi.lastWork}${ageP(fi.lastWork)}.${runsOut ? ` Even if you work until then, ${runsOut}.` : ""}`;
+  const drivers = fx.drivers.length ? `<ul class="fi-why-list">${fx.drivers.map(d => `<li>${escapeHtml(d)}</li>`).join("")}</ul>` : "";
+  const fixes = fx.fixes.length
+    ? `<div class="fi-fix-title">Any one of these would give you an FI year (each was tried on your plan):</div>
+       <ul class="fi-fix-list">${fx.fixes.map((f, i) => `<li><span>${escapeHtml(f.text)}${f.hint ? `<em>${escapeHtml(f.hint)}</em>` : ""}</span><b>FI year ${f.year}${ageP(f.year)}</b>${f.apply ? `<button type="button" class="btn btn-sm" data-fi-fix="${i}">Use this</button>` : "<i></i>"}</li>`).join("")}</ul>`
+    : `<p class="fi-fix-none">None of the single changes Vault tries is enough on its own. Try a few together: spend less, keep working longer${fx.work.length ? ` than ${fi.lastWork}` : ""}, or count more of your property.</p>`;
+  return `<b>Why there's no FI year yet.</b> ${why} Your plan runs until ${fi.end}${ageP(fi.end)}.${drivers}${fixes}`;
 }
 
 /* -------- Segments editor (with per-year detail) -------- */
