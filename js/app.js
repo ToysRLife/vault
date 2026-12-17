@@ -1277,9 +1277,9 @@ function renderFIPanel(fi) {
   const planEl = $("#fi-plan");
   const hasPlan = fi && (appData.projection_segments || []).some(s => s.type === "expense" && effectiveAnnual(s) > 0);
   if (!hasPlan) {
-    ["#fi-number", "#years-to-fi", "#fi-coverage-big", "#fi-year"].forEach(sel => setIf(sel, "—"));
+    ["#fi-number", "#fi-number-final", "#years-to-fi", "#fi-coverage-big", "#fi-year"].forEach(sel => setIf(sel, "—"));
     setIf("#fi-sub", "Add your expenses, income and investments on the Future tab to see this");
-    ["#fi-number-meta", "#years-to-fi-meta", "#fi-coverage-meta", "#fi-year-meta"].forEach(sel => setIf(sel, ""));
+    ["#fi-number-meta", "#fi-number-final-meta", "#years-to-fi-meta", "#fi-coverage-meta", "#fi-year-meta"].forEach(sel => setIf(sel, ""));
     if (bar) bar.style.width = "0%";
     setIf("#fi-progress-label", "—");
     if (planEl) { planEl.className = "fi-plan"; planEl.textContent = ""; }
@@ -1293,6 +1293,11 @@ function renderFIPanel(fi) {
   setIf("#fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
   setIf("#fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now");
 
+  const fy = fi.fiAtYear;
+  setIf("#fi-number-final", fy ? fmtINR(fy.need) : "—");
+  setIf("#fi-number-final-meta", fy
+    ? `Least money you can use you'd need at the start of ${fy.year}${ageP(fy.year)}, about ${fmtINR(fy.needToday)} in today's money. Your plan reaches ${fmtINR(fy.projected)}${fy.projected >= fy.need ? ` (${fmtINR(fy.projected - fy.need)} more)` : ""}`
+    : "No FI year yet, so no final number");
   if (fi.stopAfter != null) {
     const n = fi.stopAfter - fi.start;
     setIf("#years-to-fi", n === 0 ? "Now" : n + (n === 1 ? " more yr" : " more yrs"));
@@ -2377,6 +2382,7 @@ const rentShare = (s) => (/\brent/i.test(s.name || "") ? 0.7 : 1);   // rent: 30
 //  - Tax (unless switched off): selling equity, gold or property pays tax on the gain part; interest is
 //    taxed every year; after you stop working, interest, pension and other income pay slab tax.
 // opts.stopAfter: last year of work income and contributions (default: the years you entered)
+// opts.usableAtYear: {year, amount}: end that year with exactly this much money you can use (the plan after it is what's tested)
 // opts.usableTarget: start with this much money you can use (for "how much would I need?")
 // opts.payOffLoans: clear loans that have no EMI row from your money at the start
 // opts.randomReturn(seg, year): a return to use instead of the expected one (Monte Carlo)
@@ -2584,6 +2590,14 @@ function simulatePlan(opts = {}) {
     tax = gainsTax + incomeTax;
     taxTotal += tax;
     let total = buckets.reduce((s, b) => s + b.bal, 0);
+    // opts.usableAtYear {year, amount}: at the end of that year, hold exactly this much money you can use
+    // (for "how much would I need when I stop?"). Scales the spendable buckets, like usableTarget does at the start.
+    if (opts.usableAtYear && year === Number(opts.usableAtYear.year)) {
+      const target = Math.max(0, Number(opts.usableAtYear.amount) || 0), now = usableTotal();
+      if (now > 0) usable().forEach(b => { const k = target / now; b.bal *= k; b.cost *= k; });
+      else if (target > 0) addTo(extra("liquid", "Money", defaultRet), target);
+      total = buckets.reduce((s, b) => s + b.bal, 0);
+    }
     const ov = overrides[year];
     if (ov && hasValue(ov.total_assets_lakh)) {
       const target = Number(ov.total_assets_lakh) * 100000;
@@ -2658,7 +2672,26 @@ function fiAnalysis() {
   const tx = taxSettings();
   const stopRows = stopAfter != null ? simulatePlan({ payOffLoans: true, stopAfter }) : null;
   const firstFree = stopRows ? stopRows.find(r => r.year === stopAfter + 1) : null;
+  // The money you can use as you stop working (what you'd hold at the start of the FI year), in that year's rupees and today's
+  const atStop = stopRows ? stopRows.find(r => r.year === stopAfter) : null;
+  const inflPct = (Number(A.inflation_pct) || 6) / 100;
+  let fiAtYear = null;
+  if (atStop) {
+    // The least money you can use you'd need as you stop, so that everything after it is paid: tried from nothing upwards
+    const holds = (T) => !simulatePlan({ payOffLoans: true, stopAfter, usableAtYear: { year: stopAfter, amount: T } })
+      .some(r => r.year > stopAfter && r.unpaid > 0);
+    let need = 0;
+    if (!holds(0)) {
+      let lo = 0, hi = Math.max(atStop.usable, 1e6);
+      while (!holds(hi) && hi < 1e13) hi *= 2;
+      for (let k = 0; k < 50 && hi - lo > 1000; k++) { const mid = (lo + hi) / 2; if (holds(mid)) hi = mid; else lo = mid; }
+      need = Math.ceil(hi / 1000) * 1000;
+    }
+    const f = Math.pow(1 + inflPct, stopAfter + 1 - start);
+    fiAtYear = { year: stopAfter + 1, need, needToday: need / f, projected: atStop.usable, projectedToday: atStop.usable / f };
+  }
   return {
+    fiAtYear,
     start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow, tax: tx,
     taxPlanTotal: plan[plan.length - 1].taxTotal, taxFirstFreeYear: firstFree ? firstFree.tax : null,
     coverage: fiNumber > 0 ? usableNow / fiNumber * 100 : (fiNumber === 0 ? 100 : 0),
