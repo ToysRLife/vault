@@ -691,27 +691,9 @@ function renderDashboard() {
   const annualInvestContrib = investmentSegs.reduce((sum, s) => sum + effectiveAnnual(s), 0);
   const savingsRate = annualIncome > 0 ? (annualInvestContrib / annualIncome) * 100 : 0;
 
-  // FI (financial independence) target: 25x annual expense
-  const fiTarget = annualExpense * 25;
-  const fiCoverage = fiTarget > 0 ? (totalAssets / fiTarget) * 100 : 0;
-
-  // Years to FI — scan the projection series for the first year where
-  // projected assets >= 25 × that year's expenses (real moving target).
-  let yearsToFI = null;
-  let fiYear = null;
-  try {
-    const series = computeProjection();
-    for (const row of series) {
-      const yearExpense = (Number(row.annual_expense_lakh) || annualExpense / 100000) * 100000;
-      const fiAtYear = yearExpense * 25;
-      const assets = Number(row.total_assets_lakh) * 100000;
-      if (fiAtYear > 0 && assets >= fiAtYear) {
-        yearsToFI = row.year - new Date().getFullYear();
-        fiYear = row.year;
-        break;
-      }
-    }
-  } catch (e) { console.warn("Years-to-FI compute failed:", e); }
+  // Financial independence: worked out from the Future tab, year by year (see fiAnalysis)
+  let fi = null;
+  try { fi = fiAnalysis(); } catch (e) { console.warn("FI compute failed:", e); }
 
   // ---- Render ----
   $("#kpi-networth").textContent = fmtINR(netWorth);
@@ -739,29 +721,9 @@ function renderDashboard() {
   vEl.textContent = (variance >= 0 ? "+" : "") + fmtINR(variance);
   vEl.className = "kpi-value " + (variance > 0 ? "text-danger" : "text-success");
 
-  $("#kpi-fi-coverage").textContent = fiTarget > 0 ? fmtPct(fiCoverage) : "—";
+  $("#kpi-fi-coverage").textContent = fi && fi.fiNumber != null && fi.expenseNow > 0 ? fmtPct(fi.coverage) : "—";
 
-  // FI panel
-  const setIf = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
-  setIf("#fi-number", fiTarget > 0 ? fmtINR(fiTarget) : "—");
-  if (yearsToFI != null) {
-    setIf("#years-to-fi", yearsToFI + " yrs");
-    setIf("#years-to-fi-meta", "Including " + Number(appData.assumptions.inflation_pct || 6) + "% expense inflation");
-    setIf("#fi-year", String(fiYear));
-    setIf("#fi-year-meta", "Age " + (37 + yearsToFI));
-  } else {
-    setIf("#years-to-fi", "∞");
-    setIf("#years-to-fi-meta", "Current contributions don't outpace expense growth — increase savings or extend horizon");
-    setIf("#fi-year", "—");
-    setIf("#fi-year-meta", "Not reached in projection window");
-  }
-  setIf("#fi-coverage-big", fiTarget > 0 ? fmtPct(fiCoverage) : "—");
-  setIf("#fi-coverage-meta", fiTarget > 0
-    ? `Gap ${fmtINR(Math.max(0, fiTarget - totalAssets))}`
-    : "Set expenses to compute");
-  const bar = $("#fi-progress-bar");
-  if (bar) bar.style.width = Math.max(0, Math.min(100, fiCoverage)) + "%";
-  setIf("#fi-progress-label", fiTarget > 0 ? fmtPct(fiCoverage) + " of FI" : "—");
+  renderFIPanel(fi);
 
   // "As of" date string
   const asOf = $("#dash-as-of");
@@ -1295,6 +1257,150 @@ function classifyLiquidity(name) {
   if (/gold|equity|mutual|stock|ulip/.test(n)) return "medium";
   if (/fd|fixed/.test(n)) return "medium"; // PPF/SSY long-term but mixed
   return "medium";
+}
+
+/* -------------------- FI card -------------------- */
+function renderFIPanel(fi) {
+  const setIf = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+  const ageP = (y) => (ageIn(y) == null ? "" : ` (age ${ageIn(y)})`);
+  const bar = $("#fi-progress-bar");
+  const planEl = $("#fi-plan");
+  const hasPlan = fi && (appData.projection_segments || []).some(s => s.type === "expense" && effectiveAnnual(s) > 0);
+  if (!hasPlan) {
+    ["#fi-number", "#years-to-fi", "#fi-coverage-big", "#fi-year"].forEach(sel => setIf(sel, "—"));
+    setIf("#fi-sub", "Add your expenses, income and investments on the Future tab to see this");
+    ["#fi-number-meta", "#years-to-fi-meta", "#fi-coverage-meta", "#fi-year-meta"].forEach(sel => setIf(sel, ""));
+    if (bar) bar.style.width = "0%";
+    setIf("#fi-progress-label", "—");
+    if (planEl) { planEl.className = "fi-plan"; planEl.textContent = ""; }
+    renderFIDetails(fi);
+    return;
+  }
+  const A = appData.assumptions || {};
+  const infl = (Number(A.inflation_pct) || 6) / 100;
+  setIf("#fi-sub", `Worked out from your Future tab, year by year, until ${fi.end}${ageP(fi.end)}`);
+
+  setIf("#fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
+  setIf("#fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now");
+
+  if (fi.stopAfter != null) {
+    const n = fi.stopAfter - fi.start;
+    setIf("#years-to-fi", n === 0 ? "Now" : n + (n === 1 ? " more yr" : " more yrs"));
+    setIf("#years-to-fi-meta", n === 0 ? "You could stop working today" : `Keep working through ${fi.stopAfter}`);
+    setIf("#fi-year", String(fi.stopAfter + 1));
+    const a = ageIn(fi.stopAfter + 1);
+    setIf("#fi-year-meta", a == null ? "Add your birth year below to see your age" : "Age " + a);
+  } else {
+    setIf("#years-to-fi", "—");
+    setIf("#years-to-fi-meta", `Money runs short even working through ${fi.lastWork}`);
+    setIf("#fi-year", "—");
+    setIf("#fi-year-meta", "Work longer, spend less or count more property");
+  }
+
+  const cov = fi.coverage;
+  setIf("#fi-coverage-big", fi.fiNumber == null ? "—" : fmtPct(cov));
+  setIf("#fi-coverage-meta", fi.fiNumber == null ? "" : cov >= 100
+    ? `${fmtINR(fi.usableNow)} you can use: enough to stop`
+    : `${fmtINR(fi.usableNow)} you can use · gap ${fmtINR(fi.fiNumber - fi.usableNow)}`);
+  if (bar) bar.style.width = Math.max(0, Math.min(100, cov || 0)) + "%";
+  setIf("#fi-progress-label", fi.fiNumber == null ? "—" : fmtPct(cov) + " of FI");
+
+  if (planEl) {
+    const last = fi.plan[fi.plan.length - 1];
+    if (fi.planShort) {
+      const s = fi.planShort;
+      planEl.className = "fi-plan fi-plan-warn";
+      planEl.innerHTML = `<b>Your plan as entered runs short in ${s.year}${ageP(s.year)}.</b> The money you can use runs out, leaving ${fmtINR(s.unpaid)} of that year's expenses unpaid.`;
+    } else {
+      const today = last.usable / Math.pow(1 + infl, fi.end - fi.start);
+      planEl.className = "fi-plan fi-plan-ok";
+      planEl.innerHTML = `<b>Your plan as entered lasts through ${fi.end}${ageP(fi.end)}.</b> You'd still have ${fmtINR(last.usable)} you can use, about ${fmtINR(today)} in today's money.`;
+    }
+  }
+  renderFIDetails(fi);
+}
+
+// "How this is worked out": what counts, what doesn't, the expenses used, and the choices you can change
+function renderFIDetails(fi) {
+  const body = $("#fi-details-body");
+  if (!body) return;
+  const A = appData.assumptions || {};
+  const segs = appData.projection_segments || [];
+  const inv = segs.filter(s => s.type === "investment");
+  const incomes = segs.filter(s => s.type === "income" && effectiveAnnual(s) > 0);
+  const expenses = segs.filter(s => s.type === "expense" && effectiveAnnual(s) > 0);
+  const props = appData.real_estate || [];
+  const ageP = (y) => (y && ageIn(y) != null ? ` (age ${ageIn(y)})` : "");
+  const names = (list) => list.map(s => escapeHtml(s.name || "")).join(", ");
+  const li = (n, v) => `<li><span>${escapeHtml(n)}</span><b>${fmtINR(v)}</b></li>`;
+  const work = incomes.filter(isWorkIncome);
+
+  let usableHtml = "", lockedHtml = "", expenseHtml = "", howHtml = "";
+  if (fi) {
+    const usable = inv.filter(s => segRole(s) === "liquid" && Number(s.current_balance) > 0).map(s => li(s.name, Number(s.current_balance)));
+    const propSeg = inv.find(s => segRole(s) === "property");
+    const sold = props.filter(propertyForFI);
+    if (propSeg && fi.propertyShare > 0) usable.push(li("Property you'd sell (" + sold.map(p => p.property).join(", ") + ")", Number(propSeg.current_balance) * fi.propertyShare));
+    const ret = inv.filter(s => segRole(s) === "retirement");
+    const retBal = ret.reduce((t, s) => t + Number(s.current_balance || 0), 0);
+    const kept = props.filter(p => !propertyForFI(p));
+    const annSeg = inv.find(s => segRole(s) === "annuity");
+    const rate = annSeg && hasValue(annSeg.return_pct) ? Number(annSeg.return_pct) : 6;
+    const pensionRow = fi.plan.find(r => r.pension > 0);
+    const surplusRow = fi.plan.find((r, i) => i > 0 && r.working && r.income - r.expense - r.contrib > 0);
+    usableHtml = `
+      <div>
+        <h4>Money you can use today · ${fmtINR(fi.usableNow)}</h4>
+        <ul class="fi-how-list">${usable.join("") || "<li><span>Nothing yet</span><b>₹0</b></li>"}</ul>
+        <p class="muted small">Each part grows at its own return from the Future tab.${fi.loansCleared > 0 ? ` Your loans (${fmtINR(fi.loansCleared)}) have no EMI row in your expenses, so they're paid off from this first.` : ""}</p>
+      </div>`;
+    lockedHtml = `
+      <div>
+        <h4>Not spendable yet</h4>
+        <ul class="fi-how-list">${ret.length ? li(ret.map(s => s.name).join(", "), retBal) : ""}${kept.map(p => li((p.property || "Property") + " (kept)", Number(p.current_value || 0))).join("")}${!ret.length && !kept.length ? "<li><span>Nothing</span><b>₹0</b></li>" : ""}</ul>
+        <p class="muted small">${ret.length
+          ? `PF/NPS unlocks in ${fi.unlockYear || "—"}${ageP(fi.unlockYear)}. Then ${Math.round(100 - fi.annuityPct)}% becomes money you can use and ${Math.round(fi.annuityPct)}% buys a pension paying ${rate}% a year${pensionRow ? `: about ${fmtINR(pensionRow.pension)} a year from ${pensionRow.year} in your plan` : ""}. Change the year and % on the Future tab.`
+          : "No PF/NPS row on the Future tab."}${kept.length ? " Property you keep (like your home) is never spent." : ""}</p>
+      </div>`;
+    expenseHtml = `
+      <h4>Expenses, as they are on your Future tab</h4>
+      <div class="table-scroll"><table class="fi-how-table"><thead><tr><th>Expense</th><th class="num">This year</th><th class="num">Grows</th><th class="num">Until</th></tr></thead>
+      <tbody>${expenses.map(s => `<tr><td>${escapeHtml(s.name || "")}</td><td class="num">${fmtINR(effectiveAnnual(s))}</td><td class="num">${Number(s.yoy_growth_pct || 0)}% a year</td><td class="num">${s.end_year || "—"}${ageP(Number(s.end_year))}</td></tr>`).join("")}</tbody></table></div>
+      <p class="muted small">Each expense grows at its own rate and stops after its last year, so rent, EMIs and school fees drop out when they end. Income that isn't from work keeps coming for its own years${incomes.filter(s => !isWorkIncome(s)).length ? " (" + names(incomes.filter(s => !isWorkIncome(s))) + ")" : ""}.</p>`;
+    howHtml = `<p><b>The test.</b> Vault runs your Future tab one year at a time until ${fi.end}${ageP(fi.end)}. You're financially independent from the first year you could stop working, when ${work.length ? names(work) : "your work income"} and all investment contributions stop, and still pay every expense, every year, until then. Change ${fi.end} with “Years to project” on the Future tab.</p>
+      <p class="muted small">Before you stop, income left over after expenses and contributions${surplusRow ? ` (${fmtINR(surplusRow.income - surplusRow.expense - surplusRow.contrib)} in ${surplusRow.year})` : ""} is ${A.leftover === "savings" ? "added to your savings" : "treated as spent"}. For comparison, the quick rule of thumb (25 × this year's expenses) gives ${fmtINR(fi.ruleOfThumb)}. It ignores expenses that end, income that keeps coming and when PF/NPS unlocks, so the numbers above use your plan instead.</p>`;
+  }
+  const maxYear = new Date().getFullYear();
+  body.innerHTML = `
+    ${howHtml}
+    <div class="fi-how-grid">${usableHtml}${lockedHtml}</div>
+    ${expenseHtml}
+    <h4>Your choices</h4>
+    <div class="fi-settings">
+      <label class="field">Your birth year <input type="number" id="fi-birth-year" min="1920" max="${maxYear}" value="${birthYear() || ""}" placeholder="e.g. 1989"></label>
+      <label class="field">Money left over each year, before you stop
+        <select id="fi-leftover"><option value="spent">Treat as spent</option><option value="savings">Add to my savings</option></select></label>
+    </div>
+    ${incomes.length ? `<div class="fi-checks"><div class="fi-checks-title">Stops when I stop working</div>${incomes.map(s => `<label><input type="checkbox" data-fi-work="${escapeHtml(String(s.id))}"${isWorkIncome(s) ? " checked" : ""}> ${escapeHtml(s.name || "")} <span class="muted">${fmtINR(effectiveAnnual(s))} a year, until ${s.end_year || "—"}</span></label>`).join("")}</div>` : ""}
+    ${props.length ? `<div class="fi-checks"><div class="fi-checks-title">Property I'd sell to pay for living</div>${props.map(p => `<label><input type="checkbox" data-fi-prop="${escapeHtml(String(p.id))}"${propertyForFI(p) ? " checked" : ""}> ${escapeHtml(p.property || "Property")} <span class="muted">${fmtINR(p.current_value)}</span></label>`).join("")}</div>` : ""}`;
+  const lo = body.querySelector("#fi-leftover");
+  if (lo) lo.value = A.leftover === "savings" ? "savings" : "spent";
+  const changed = () => { saveAll(); renderAll(); };
+  const by = body.querySelector("#fi-birth-year");
+  if (by) by.addEventListener("change", () => {
+    const v = Number(by.value);
+    appData.assumptions = Object.assign({}, appData.assumptions, { birth_year: v >= 1900 && v <= maxYear ? v : "" });
+    changed();
+  });
+  if (lo) lo.addEventListener("change", () => { appData.assumptions = Object.assign({}, appData.assumptions, { leftover: lo.value }); changed(); });
+  const setChoice = (key, id, val) => {
+    const cur = Object.assign({}, (appData.assumptions || {})[key] || {});
+    cur[String(id)] = val;
+    appData.assumptions = Object.assign({}, appData.assumptions, { [key]: cur });
+    changed();
+  };
+  body.querySelectorAll("[data-fi-work]").forEach(cb => cb.addEventListener("change", () => setChoice("fi_work_income", cb.dataset.fiWork, cb.checked)));
+  body.querySelectorAll("[data-fi-prop]").forEach(cb => cb.addEventListener("change", () => setChoice("fi_property_use", cb.dataset.fiProp, cb.checked)));
 }
 
 function renderLiquidityLadder(investmentSegs, monthlyExpense) {
@@ -1854,6 +1960,8 @@ function applyRealReturnAdjustment(series) {
     const factor = Math.pow(1 + inflation, yrOff);
     return Object.assign({}, r, {
       total_assets_lakh: +(Number(r.total_assets_lakh) / factor).toFixed(2),
+      usable_lakh: r.usable_lakh != null ? +(Number(r.usable_lakh) / factor).toFixed(2) : undefined,
+      short_lakh: r.short_lakh != null ? +(Number(r.short_lakh) / factor).toFixed(2) : undefined,
       annual_expense_lakh: +(Number(r.annual_expense_lakh) / factor).toFixed(2),
       annual_income_lakh: +(Number(r.annual_income_lakh) / factor).toFixed(2),
       annual_investment_contrib_lakh: r.annual_investment_contrib_lakh != null
@@ -1875,7 +1983,9 @@ function renderProjections() {
   setVal("#assump-years", appData.assumptions.years);
   setVal("#assump-rebalance-year", appData.assumptions.rebalance_year || 2049);
   setVal("#assump-nps-unlock-year", appData.assumptions.nps_unlock_year || 2049);
-  setVal("#assump-nps-annuity-pct", appData.assumptions.nps_annuity_pct || 40);
+  setVal("#assump-nps-annuity-pct", hasValue(appData.assumptions.nps_annuity_pct) ? appData.assumptions.nps_annuity_pct : 40);
+  setVal("#assump-birth-year", birthYear() || "");
+  setVal("#assump-leftover", appData.assumptions.leftover === "savings" ? "savings" : "spent");
 
   // Auto-load projection_segments from embedded seed if empty (defensive)
   if ((!appData.projection_segments || appData.projection_segments.length === 0)
@@ -1918,6 +2028,13 @@ function renderProjections() {
       borderColor: COLORS[1],
       backgroundColor: "rgba(52,211,153,0.15)",
       fill: true, tension: 0.3
+    }, {
+      label: "Money you can use (₹L)" + realSuffix,
+      data: displaySeries.map(r => Number(r.usable_lakh) || 0),
+      borderColor: COLORS[2],
+      backgroundColor: "transparent",
+      borderDash: [5, 4],
+      tension: 0.3
     }, {
       label: "Annual Income (₹L)" + realSuffix,
       data: displaySeries.map(r => Number(r.annual_income_lakh) || 0),
@@ -1974,113 +2091,280 @@ function returnAtYear(seg, year) {
   return Number(seg.return_pct || 0) / 100;
 }
 
-function computeProjection() {
-  const segments = appData.projection_segments || [];
+/* -------- One year-by-year engine: the Future tab, the FI card and Monte Carlo -------- */
+// What each Future-tab row is. Names decide by default; the FI card's settings can override.
+const RETIREMENT_SEG_RE = /retirement|\bpf\b|\bepf\b|\bvpf\b|\bnps\b|provident/i;
+const ANNUITY_SEG_RE = /pension|annuity/i;
+const WORK_INCOME_RE = /salary|bonus|business|consult|freelanc|wage|\bjob\b|stipend|commission|incentive|professional/i;
+const SELLABLE_PROPERTY_RE = /plot|land|farm|agri|shop|commercial|office|godown|warehouse/i;
+
+function birthYear() {
+  const A = appData.assumptions || {};
+  const b = Number(A.birth_year);
+  if (b >= 1900 && b <= 2100) return b;
+  const u = Number(A.nps_unlock_year);
+  return u >= 1960 ? u - 60 : null;        // PF/NPS unlock at 60, so the unlock year tells us
+}
+function ageIn(year) { const b = birthYear(); return b ? year - b : null; }
+function retirementUnlockYear() {
+  const u = Number((appData.assumptions || {}).nps_unlock_year);
+  if (u) return u;
+  const b = birthYear();
+  return b ? b + 60 : null;
+}
+function annuityShare() {
+  const v = (appData.assumptions || {}).nps_annuity_pct;
+  return hasValue(v) ? Math.max(0, Math.min(100, Number(v))) / 100 : 0.4;
+}
+function segRole(s) {
+  const n = s.name || "";
+  if (ANNUITY_SEG_RE.test(n)) return "annuity";
+  if (REAL_ESTATE_SEG_PATTERN.test(n)) return "property";
+  if (RETIREMENT_SEG_RE.test(n)) return "retirement";
+  return "liquid";
+}
+function fiChoice(key, id) {
+  const o = (appData.assumptions || {})[key] || {};
+  const v = o[String(id)];
+  return v === true || v === false ? v : null;
+}
+// Income that stops when you stop working (salary, bonus…). Rent, SCSS, pensions keep coming.
+function isWorkIncome(s) {
+  const v = fiChoice("fi_work_income", s.id);
+  return v !== null ? v : WORK_INCOME_RE.test(s.name || "");
+}
+// A property you'd sell to pay for life after work (land, a plot). Your home isn't, unless you say so.
+function propertyForFI(p) {
+  const v = fiChoice("fi_property_use", p.id);
+  return v !== null ? v : SELLABLE_PROPERTY_RE.test(p.property || "");
+}
+function sellablePropertyShare() {
+  const props = appData.real_estate || [];
+  const total = props.reduce((s, p) => s + Number(p.current_value || 0), 0);
+  if (total <= 0) return 0;
+  return props.filter(propertyForFI).reduce((s, p) => s + Number(p.current_value || 0), 0) / total;
+}
+// Loans with no EMI row in your expenses: count them as cleared from your money at the start
+function loansWithoutEmiRow() {
+  const exp = (appData.projection_segments || []).filter(s => s.type === "expense");
+  if (exp.some(s => /\bemi\b|loan/i.test(s.name || ""))) return 0;
+  return (appData.loans || []).reduce((s, l) => s + Math.max(0, Number(l.outstanding || 0)), 0);
+}
+function lastWorkYear(stopAfter) {
+  const start = new Date().getFullYear();
+  const ends = (appData.projection_segments || []).filter(s => s.type === "income" && isWorkIncome(s) && effectiveAnnual(s) > 0)
+    .map(s => Number(s.end_year) || start);
+  let y = ends.length ? Math.max(...ends) : start;
+  if (stopAfter != null) y = Math.min(y, stopAfter);
+  return Math.max(start, y);
+}
+function phaseFor(year, lastWork) {
+  if (year <= lastWork) return "Earning";
+  const a = ageIn(year);
+  if (a != null) return a < 75 ? "Retirement" : a < 85 ? "Late Retirement" : "Later years";
+  const k = year - lastWork;
+  return k <= 20 ? "Retirement" : k <= 31 ? "Late Retirement" : "Later years";
+}
+const isLockedProjectionRow = (r) => r && (r.locked === true || r.locked === "true" || r.locked === "TRUE" || r.locked === 1);
+
+// Runs your plan year by year.
+//  - Each investment row grows at its own return; contributions earn half a year's return.
+//  - Income and expense rows follow their own start/end years and yearly growth.
+//  - PF/NPS can't be spent before the unlock year (age 60). Then part becomes money you can use
+//    and part buys a pension annuity, which pays a pension every year instead of growing.
+//  - Your home isn't spent; only properties you'd sell count (see sellablePropertyShare).
+//  - When income doesn't cover expenses + contributions, the gap comes out of money you can use.
+//    If that runs out, the rest of the year's expenses is "unpaid": the plan runs short.
+// opts.stopAfter: last year of work income and contributions (default: the years you entered)
+// opts.usableTarget: start with this much money you can use (for "how much would I need?")
+// opts.payOffLoans: clear loans that have no EMI row from your money at the start
+// opts.randomReturn(seg, year): a return to use instead of the expected one (Monte Carlo)
+// opts.honourLocks: use the year totals you locked in the projection table
+function simulatePlan(opts = {}) {
+  const A = appData.assumptions || {};
+  const segs = appData.projection_segments || [];
   const startYear = new Date().getFullYear();
-  const assumptions = appData.assumptions || {};
-  const years = Number(assumptions.years) || 40;
-  const defaultReturn = (Number(assumptions.return_pct) || 8) / 100;
+  const years = Math.max(1, Number(A.years) || 40);
+  const stopAfter = opts.stopAfter == null ? null : Number(opts.stopAfter);
+  const inv = segs.filter(s => s.type === "investment");
+  const incomes = segs.filter(s => s.type === "income");
+  const expenses = segs.filter(s => s.type === "expense");
+  const unlockYr = retirementUnlockYear();
+  const annPct = annuityShare();
+  const rebalYr = Number(A.rebalance_year) || 0;
+  const share = sellablePropertyShare();
+  const defaultRet = (Number(A.return_pct) || 8) / 100;
 
-  const investments = segments.filter(s => s.type === "investment");
-  const incomes = segments.filter(s => s.type === "income");
-  const expenses = segments.filter(s => s.type === "expense");
-
-  // Per-segment balance tracking — each investment compounds at its own return rate
-  // Net worth is purely the sum of investment balances (income/expense are display-only,
-  // since income is already allocated into investments + expenses by the user).
-  const balances = {};
-  investments.forEach(s => { balances[s.id] = Number(s.current_balance || 0); });
-
-  // Locked overrides
-  const overrides = {};
-  (appData.future_projections || []).forEach(r => {
-    if (r.locked === true || r.locked === "true" || r.locked === "TRUE" || r.locked === 1) {
-      overrides[Number(r.year)] = r;
-    }
+  const buckets = [];
+  inv.forEach(s => {
+    const bal = Number(s.current_balance || 0), role = segRole(s);
+    if (role === "property") {
+      buckets.push({ seg: s, role: "property-sell", part: share, bal: bal * share });
+      buckets.push({ seg: s, role: "property-keep", part: 1 - share, bal: bal * (1 - share) });
+    } else buckets.push({ seg: s, role, part: 1, bal });
   });
+  const extra = (role, name, ret) => { const b = { seg: null, name, role, part: 1, bal: 0, ret }; buckets.push(b); return b; };
+  const usableRole = (r) => r === "liquid" || r === "property-sell";
+  const usable = () => buckets.filter(b => usableRole(b.role));
+  const usableTotal = () => usable().reduce((s, b) => s + b.bal, 0);
+  const sumRole = (r) => buckets.filter(b => b.role === r).reduce((s, b) => s + b.bal, 0);
+  const liquidNamed = (re) => buckets.find(b => b.seg && b.role === "liquid" && re.test(b.seg.name || ""));
+  const equityB = liquidNamed(/\bequity\b/i);
+  let fdB = liquidNamed(/\bfd\b|fixed\s*income/i);
+  const savingsB = liquidNamed(SAVINGS_SEG_PATTERN) || fdB || buckets.find(b => b.role === "liquid") || null;
+  let annuityB = buckets.find(b => b.role === "annuity") || null;
+  const annuityRate = (b) => (b.seg ? (hasValue(b.seg.return_pct) ? Number(b.seg.return_pct) : 6) / 100 : b.ret);
 
-  const initialAssets = Object.values(balances).reduce((a, b) => a + b, 0);
-  // Pre-compute segment-id index for milestone rebalances
-  const detSegIdx = buildSegmentIndex(investments, "id");
-  const detFlags = { equityRebalanced: false, npsRedeemed: false };
+  // Money you can use at the start: a different amount if asked, minus loans with no EMI row
+  const startUsable = usableTotal();
+  if (opts.usableTarget != null || opts.payOffLoans) {
+    let target = opts.usableTarget != null ? Number(opts.usableTarget) : startUsable;
+    if (opts.payOffLoans) target -= loansWithoutEmiRow();
+    target = Math.max(0, target);
+    const now = usableTotal();
+    if (now > 0) usable().forEach(b => { b.bal *= target / now; });
+    else if (target > 0) extra("liquid", "Money", defaultRet).bal = target;
+  }
 
+  const overrides = {};
+  if (opts.honourLocks) (appData.future_projections || []).forEach(r => { if (isLockedProjectionRow(r)) overrides[Number(r.year)] = r; });
+  const flags = { rebalanced: false, unlocked: false };
   const rows = [];
   for (let i = 0; i <= years; i++) {
     const year = startYear + i;
-    const age = 37 + i;
-
-    const yearIncome = incomes.reduce((sum, s) => sum + contribAtYear(s, year), 0);
-    const yearExpense = expenses.reduce((sum, s) => sum + contribAtYear(s, year), 0);
-    let totalInvestContrib = 0;
-    investments.forEach(s => { totalInvestContrib += contribAtYear(s, year); });
-
-    // Year 0 (current year) is a snapshot of starting balances — no growth or contribution yet.
-    // Years 1+ apply each segment's own ROI and any contribution for that year.
+    const working = stopAfter == null || year <= stopAfter;
+    let income = 0, pension = 0, expense = 0, contrib = 0, drawn = 0, unpaid = 0, leftover = 0, lateContrib = 0;
     if (i > 0) {
-      investments.forEach(s => {
-        const ret = returnAtYear(s, year);
-        const bal = balances[s.id] || 0;
-        const contrib = contribAtYear(s, year);
-        balances[s.id] = bal * (1 + ret) + contrib * (1 + ret * 0.5);
+      incomes.forEach(s => { if (working || !isWorkIncome(s)) income += contribAtYear(s, year); });
+      expenses.forEach(s => { expense += contribAtYear(s, year); });
+      buckets.forEach(b => { if (b.role === "annuity") pension += b.bal * annuityRate(b); });
+      const yearRet = {};
+      const retFor = (b) => {
+        if (!b.seg) return b.ret;
+        if (!opts.randomReturn) return returnAtYear(b.seg, year);
+        if (!(b.seg.id in yearRet)) yearRet[b.seg.id] = opts.randomReturn(b.seg, year);
+        return yearRet[b.seg.id];
+      };
+      buckets.forEach(b => {
+        const c = working && b.seg ? contribAtYear(b.seg, year) * b.part : 0;
+        contrib += c;
+        if (b.role === "annuity") { b.bal += c; return; }        // pays a pension instead of growing
+        if (b.role === "retirement" && flags.unlocked) { lateContrib += c; b.bal = 0; return; }
+        const r = retFor(b);
+        b.bal = b.bal * (1 + r) + c * (1 + r * 0.5);
       });
-
-      // Apply milestone rebalances (Equity → FD; PF/NPS 60/40 split at age 60)
-      applyMilestones(balances, detSegIdx, year, appData.assumptions, detFlags);
-
-      // Cash-flow shortfall: when Income can't cover (Expenses + Contributions),
-      // the deficit is withdrawn proportionally from investment balances.
-      // Surplus income (when Income > Expenses + Contributions) is ignored
-      // (user's model: income is fully allocated; surplus is consumed, not invested).
-      const netCashFlow = yearIncome - yearExpense - totalInvestContrib;
-      if (netCashFlow < 0) {
-        const shortfall = -netCashFlow;
-        const totalBal = Object.values(balances).reduce((a, b) => a + b, 0);
-        if (totalBal > 0) {
-          const ratio = Math.min(1, shortfall / totalBal);
-          Object.keys(balances).forEach(k => { balances[k] = balances[k] * (1 - ratio); });
+      // Milestones: Equity → FD, and PF/NPS unlock (part to spend, part to a pension annuity)
+      if (rebalYr && year >= rebalYr && !flags.rebalanced) {
+        if (equityB && fdB) { fdB.bal += equityB.bal; equityB.bal = 0; }
+        flags.rebalanced = true;
+      }
+      if (unlockYr && year >= unlockYr && !flags.unlocked) {
+        const ret = buckets.filter(b => b.role === "retirement");
+        const total = ret.reduce((s, b) => s + b.bal, 0);
+        if (total > 0) {
+          const toPension = total * annPct;
+          if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet);
+          fdB.bal += total - toPension;
+          if (toPension > 0) { if (!annuityB) annuityB = extra("annuity", "Pension annuity", 0.06); annuityB.bal += toPension; }
+          ret.forEach(b => { b.bal = 0; });
         }
+        flags.unlocked = true;
+      }
+      if (lateContrib) { if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet); fdB.bal += lateContrib; }
+      // Cash flow for the year
+      const net = income + pension - expense - contrib;
+      if (net < 0) {
+        const need = -net, have = usableTotal(), take = Math.min(need, have);
+        if (have > 0) usable().forEach(b => { b.bal = Math.max(0, b.bal - take * (b.bal / have)); });
+        drawn = take;
+        unpaid = need - take > 100 ? need - take : 0;
+      } else if (net > 0 && A.leftover === "savings" && savingsB) {
+        savingsB.bal += net;
+        leftover = net;
       }
     }
-
-    // Net worth = sum of investment balances (after returns, contributions, and any drawdown)
-    let totalAssets = Object.values(balances).reduce((a, b) => a + b, 0);
-
-    // Manual override: scale balances proportionally to honor lock
+    let total = buckets.reduce((s, b) => s + b.bal, 0);
     const ov = overrides[year];
-    if (ov && ov.total_assets_lakh !== "" && ov.total_assets_lakh != null) {
+    if (ov && hasValue(ov.total_assets_lakh)) {
       const target = Number(ov.total_assets_lakh) * 100000;
-      if (totalAssets > 0) {
-        const ratio = target / totalAssets;
-        Object.keys(balances).forEach(k => { balances[k] *= ratio; });
-      }
-      totalAssets = target;
+      if (total > 0) buckets.forEach(b => { b.bal *= target / total; });
+      total = target;
     }
-
-    const prevAssets = i === 0 ? initialAssets : rows[i - 1].total_assets_lakh * 100000;
-    const netChange = totalAssets - prevAssets;
-    const phase = year <= 2046 ? "Earning"
-                : year <= 2065 ? "Retirement"
-                : year <= 2076 ? "Late Retirement"
-                : "Decline";
-
+    const use = usableTotal();
     rows.push({
-      id: i + 1,
-      year, age, phase,
-      total_assets_lakh: +(totalAssets / 100000).toFixed(2),
-      annual_expense_lakh: +(yearExpense / 100000).toFixed(2),
-      annual_income_lakh: +(yearIncome / 100000).toFixed(2),
-      annual_investment_contrib_lakh: +(totalInvestContrib / 100000).toFixed(2),
-      net_change_lakh: +(netChange / 100000).toFixed(2),
-      locked: ov ? true : false,
-      notes: ov ? (ov.notes || "") : ""
+      year, age: ageIn(year), working, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover,
+      total, usable: use, locked: total - use,
+      retirement: sumRole("retirement"), annuity: sumRole("annuity"), propertyKeep: sumRole("property-keep"),
+      override: ov || null, startUsable
     });
   }
   return rows;
 }
 
+function computeProjection() {
+  const sim = simulatePlan({ honourLocks: true });
+  const lastWork = lastWorkYear();
+  const L = (v) => +(v / 100000).toFixed(2);
+  return sim.map((r, i) => ({
+    id: i + 1,
+    year: r.year,
+    age: r.age == null ? "" : r.age,
+    phase: phaseFor(r.year, lastWork),
+    total_assets_lakh: L(r.total),
+    usable_lakh: L(r.usable),
+    annual_expense_lakh: L(r.expense),
+    annual_income_lakh: L(r.income),
+    pension_lakh: L(r.pension),
+    annual_investment_contrib_lakh: L(r.contrib),
+    short_lakh: L(r.unpaid),
+    net_change_lakh: i === 0 ? 0 : L(r.total - sim[i - 1].total),
+    locked: r.override ? true : false,
+    notes: r.override ? (r.override.notes || "") : ""
+  }));
+}
+
+// Financial independence, worked out from the plan above
+function fiAnalysis() {
+  const A = appData.assumptions || {};
+  const start = new Date().getFullYear();
+  const end = start + Math.max(1, Number(A.years) || 40);
+  const shortOf = (rows) => rows.find(r => r.unpaid > 0) || null;
+  const plan = simulatePlan({ payOffLoans: true });
+  const planShort = shortOf(plan);
+  const lastWork = Math.min(lastWorkYear(), end);
+  // The earliest year you could stop working (work income and contributions end) and never run short.
+  // Working through the plan's last year isn't independence, so stop before it.
+  let stopAfter = null;
+  for (let w = start; w <= Math.min(lastWork, end - 1); w++) {
+    if (!shortOf(simulatePlan({ payOffLoans: true, stopAfter: w }))) { stopAfter = w; break; }
+  }
+  // How much money you can use you'd need today to stop now
+  const usableNow = plan[0].startUsable;
+  const okWith = (T) => !shortOf(simulatePlan({ payOffLoans: true, stopAfter: start, usableTarget: T }));
+  let fiNumber = null;
+  if (okWith(0)) fiNumber = 0;
+  else {
+    let hi = Math.max(usableNow, 1e6);
+    while (!okWith(hi) && hi < 1e12) hi *= 2;
+    if (hi < 1e12) {
+      let lo = 0;
+      for (let k = 0; k < 50 && hi - lo > 1000; k++) { const mid = (lo + hi) / 2; if (okWith(mid)) hi = mid; else lo = mid; }
+      fiNumber = Math.ceil(hi / 1000) * 1000;
+    }
+  }
+  const segs = appData.projection_segments || [];
+  const expenseNow = segs.filter(s => s.type === "expense").reduce((s, r) => s + effectiveAnnual(r), 0);
+  return {
+    start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow,
+    coverage: fiNumber > 0 ? usableNow / fiNumber * 100 : (fiNumber === 0 ? 100 : 0),
+    ruleOfThumb: expenseNow * 25, expenseNow,
+    unlockYear: retirementUnlockYear(), annuityPct: annuityShare() * 100,
+    propertyShare: sellablePropertyShare(), loansCleared: loansWithoutEmiRow()
+  };
+}
+
 /* -------- Segments editor (with per-year detail) -------- */
 let expandedSegmentId = null; // tracks which segment is showing year detail
-
 function renderSegmentsEditor() {
   const container = $("#segments-editor");
   if (!container) return;
@@ -2832,79 +3116,18 @@ function randNormal() {
 }
 
 function runMonteCarlo(numSims = 200) {
-  const segments = appData.projection_segments || [];
-  const investments = segments.filter(s => s.type === "investment");
-  const incomes = segments.filter(s => s.type === "income");
-  const expenses = segments.filter(s => s.type === "expense");
-  const startYear = new Date().getFullYear();
-  const years = Number(appData.assumptions.years) || 40;
-
-  const segParams = investments.map(s => ({
-    id: s.id,
-    name: s.name,
-    initial: Number(s.current_balance || 0),
-    meanReturn: Number(s.return_pct || 0) / 100,
-    vol: getMCVolatility(s.name),
-    startYear: Number(s.start_year) || startYear,
-    endYear: Number(s.end_year) || 9999,
-    annualBase: effectiveAnnual(s),
-    yoy: Number(s.yoy_growth_pct || 0) / 100
-  }));
-
-  // Deterministic income/expense per year (Monte Carlo only randomizes investment returns)
-  const yearStream = [];
-  for (let i = 0; i <= years; i++) {
-    const year = startYear + i;
-    let income = 0, expense = 0;
-    incomes.forEach(s => { income += contribAtYear(s, year); });
-    expenses.forEach(s => { expense += contribAtYear(s, year); });
-    yearStream.push({ year, income, expense });
-  }
-
-  // Build name-based index for milestone rebalances (array indices, matches segParams)
-  const mcSegIdx = buildSegmentIndex(investments, "index");
-
-  const allPaths = [];
+  // Same engine as the Future tab and the FI card; only investment returns are random
+  const plan = simulatePlan({ payOffLoans: true });
+  const years = plan.length - 1;
+  const yearStream = plan.map(r => ({ year: r.year, income: r.income, expense: r.expense }));
+  const allPaths = [], usablePaths = [], shortYears = [];
   let alivePaths = 0;
   for (let sim = 0; sim < numSims; sim++) {
-    const balances = segParams.map(s => s.initial);
-    const path = [];
-    let alive = true;
-    const flags = { equityRebalanced: false, npsRedeemed: false };
-    for (let i = 0; i <= years; i++) {
-      if (i > 0) {
-        const year = startYear + i;
-        let totalContrib = 0;
-        segParams.forEach((s, idx) => {
-          if (year < s.startYear || year > s.endYear) return;
-          const yearsIn = year - s.startYear;
-          const contrib = s.annualBase * Math.pow(1 + s.yoy, yearsIn);
-          totalContrib += contrib;
-          const ret = s.meanReturn + s.vol * randNormal();
-          balances[idx] = balances[idx] * (1 + ret) + contrib * (1 + ret * 0.5);
-        });
-
-        // Milestone rebalances (each simulation independently tracks flags)
-        applyMilestones(balances, mcSegIdx, year, appData.assumptions, flags);
-
-        // Shortfall drawdown
-        const yd = yearStream[i];
-        const netCash = yd.income - yd.expense - totalContrib;
-        if (netCash < 0) {
-          const shortfall = -netCash;
-          const totalBal = balances.reduce((a, b) => a + b, 0);
-          if (totalBal > 0) {
-            const ratio = Math.min(1, shortfall / totalBal);
-            for (let j = 0; j < balances.length; j++) balances[j] *= (1 - ratio);
-          }
-        }
-      }
-      const total = balances.reduce((a, b) => a + Math.max(0, b), 0);
-      path.push(total);
-      if (total <= 0) alive = false;
-    }
-    if (alive) alivePaths++;
-    allPaths.push(path);
+    const rows = simulatePlan({ payOffLoans: true, randomReturn: (seg, year) => returnAtYear(seg, year) + getMCVolatility(seg.name) * randNormal() });
+    allPaths.push(rows.map(r => Math.max(0, r.total)));
+    usablePaths.push(rows.map(r => r.usable));
+    const short = rows.find(r => r.unpaid > 0);
+    if (short) shortYears.push(short.year); else alivePaths++;
   }
 
   const percentile = (sortedArr, p) => sortedArr[Math.min(sortedArr.length - 1, Math.max(0, Math.floor(sortedArr.length * p)))];
@@ -2917,19 +3140,11 @@ function runMonteCarlo(numSims = 200) {
     p75.push(percentile(yearVals, 0.75));
     p90.push(percentile(yearVals, 0.90));
   }
-
-  // Diagnostics: when does the median path go negative? what's the average shortfall?
-  let medianDeathYear = null;
-  for (let i = 0; i <= years; i++) {
-    if (p50[i] <= 0) { medianDeathYear = yearStream[i].year; break; }
-  }
-  // Peak balance year in median
+  // When half the simulated futures have run short (if they do)
+  shortYears.sort((a, b) => a - b);
+  const medianDeathYear = shortYears.length * 2 > numSims ? shortYears[Math.floor(numSims / 2)] : null;
   let peakIdx = 0;
-  for (let i = 1; i <= years; i++) {
-    if (p50[i] > p50[peakIdx]) peakIdx = i;
-  }
-  const peakYear = yearStream[peakIdx].year;
-  const peakValue = p50[peakIdx];
+  for (let i = 1; i <= years; i++) if (p50[i] > p50[peakIdx]) peakIdx = i;
 
   return {
     successRate: alivePaths / numSims * 100,
@@ -2937,7 +3152,7 @@ function runMonteCarlo(numSims = 200) {
     yearStream,
     p10, p25, p50, p75, p90,
     final: { p10: p10[years], p50: p50[years], p90: p90[years] },
-    peakYear, peakValue, medianDeathYear,
+    peakYear: yearStream[peakIdx].year, peakValue: p50[peakIdx], medianDeathYear,
     numSims
   };
 }
@@ -2951,7 +3166,7 @@ function renderMonteCarlo() {
       <div class="mc-kpi mc-kpi-primary">
         <div class="mc-kpi-label">Success Rate</div>
         <div class="mc-kpi-value ${successColor}">${fmtPct(result.successRate)}</div>
-        <div class="mc-kpi-meta">${result.numSims} simulations · % staying positive through horizon</div>
+        <div class="mc-kpi-meta">${result.numSims} simulations · % that never run short</div>
       </div>
       <div class="mc-kpi">
         <div class="mc-kpi-label">Worst Case (10th)</div>
@@ -3047,18 +3262,18 @@ function renderMonteCarlo() {
     const items = [];
     items.push(`<div class="mc-diag-item"><span class="mc-diag-label">Peak corpus (median)</span><span class="mc-diag-val">${fmtINR(result.peakValue)} in ${result.peakYear}</span></div>`);
     if (result.medianDeathYear) {
-      items.push(`<div class="mc-diag-item warn"><span class="mc-diag-label">Median path depletes</span><span class="mc-diag-val">in ${result.medianDeathYear} (age ${37 + (result.medianDeathYear - new Date().getFullYear())})</span></div>`);
+      items.push(`<div class="mc-diag-item warn"><span class="mc-diag-label">Half the futures run short by</span><span class="mc-diag-val">${result.medianDeathYear}${ageIn(result.medianDeathYear) != null ? " (age " + ageIn(result.medianDeathYear) + ")" : ""}</span></div>`);
     }
     items.push(`<div class="mc-diag-item ${netCash < 0 ? 'danger' : 'good'}"><span class="mc-diag-label">Year-1 net cash flow</span><span class="mc-diag-val">${fmtINR(netCash)} (income ${fmtINR(annualIncome)} − expense ${fmtINR(annualExpense)} − savings ${fmtINR(annualContrib)})</span></div>`);
     // Milestones
     const rebalYr = Number(appData.assumptions.rebalance_year) || 0;
     const npsYr = Number(appData.assumptions.nps_unlock_year) || 0;
-    const annuityPct = Number(appData.assumptions.nps_annuity_pct) || 40;
+    const annuityPct = Math.round(annuityShare() * 100);
     if (rebalYr) {
-      items.push(`<div class="mc-diag-item good"><span class="mc-diag-label">Equity → Debt rebalance</span><span class="mc-diag-val">${rebalYr} (age ${37 + (rebalYr - new Date().getFullYear())}) · cuts sequence risk</span></div>`);
+      items.push(`<div class="mc-diag-item good"><span class="mc-diag-label">Equity → Debt rebalance</span><span class="mc-diag-val">${rebalYr}${ageIn(rebalYr) != null ? " (age " + ageIn(rebalYr) + ")" : ""} · cuts sequence risk</span></div>`);
     }
     if (npsYr) {
-      items.push(`<div class="mc-diag-item good"><span class="mc-diag-label">PF/NPS unlock</span><span class="mc-diag-val">${npsYr} · ${100-annuityPct}% to FD, ${annuityPct}% to Annuity</span></div>`);
+      items.push(`<div class="mc-diag-item good"><span class="mc-diag-label">PF/NPS unlock</span><span class="mc-diag-val">${npsYr}${ageIn(npsYr) != null ? " (age " + ageIn(npsYr) + ")" : ""} · ${100-annuityPct}% to FD, ${annuityPct}% buys a pension</span></div>`);
     }
 
     // Suggestions
@@ -3068,7 +3283,7 @@ function renderMonteCarlo() {
     }
     const salary = investments.length && incomes.find(s => /salary/i.test(s.name || ""));
     if (salary && Number(salary.end_year) < 2055) {
-      fixes.push(`<b>Salary ends in ${salary.end_year}</b> (age ${37 + (Number(salary.end_year) - new Date().getFullYear())}). After that, expenses run the corpus down. Extend Salary end year or add other income streams (Rental, Consulting).`);
+      fixes.push(`<b>Salary ends in ${salary.end_year}</b>${ageIn(Number(salary.end_year)) != null ? " (age " + ageIn(Number(salary.end_year)) + ")" : ""}. After that, expenses run the corpus down. Extend Salary end year or add other income streams (Rental, Consulting).`);
     }
     const rental = incomes.find(s => /rental|rent income/i.test(s.name || ""));
     if (rental && effectiveAnnual(rental) === 0) {
@@ -3092,6 +3307,7 @@ function renderProjectionTable(series) {
     <thead><tr>
       <th>Year</th><th>Age</th><th>Phase</th>
       <th class="num">Total Assets (₹L)</th>
+      <th class="num" title="Money you could spend that year: not PF/NPS before it unlocks, not property you keep">Can use (₹L)</th>
       <th class="num">Income (₹L)</th>
       <th class="num">Expense (₹L)</th>
       <th class="num">Net Δ (₹L)</th>
@@ -3105,6 +3321,7 @@ function renderProjectionTable(series) {
           <td>${r.age}</td>
           <td>${escapeHtml(r.phase)}</td>
           <td class="num"><input type="number" step="0.01" data-proj-field="total_assets_lakh" value="${r.total_assets_lakh}"></td>
+          <td class="num">${r.usable_lakh != null ? r.usable_lakh : ""}${Number(r.short_lakh) > 0 ? ` <span class="short-badge" title="Money you can use ran out: this much of the year's expenses isn't covered">short ${r.short_lakh}</span>` : ""}</td>
           <td class="num"><input type="number" step="0.01" data-proj-field="annual_income_lakh" value="${r.annual_income_lakh}"></td>
           <td class="num"><input type="number" step="0.01" data-proj-field="annual_expense_lakh" value="${r.annual_expense_lakh}"></td>
           <td class="num ${r.net_change_lakh < 0 ? 'diff-over' : 'diff-under'}">${r.net_change_lakh >= 0 ? '+' : ''}${r.net_change_lakh}</td>
@@ -3876,7 +4093,9 @@ function wireUI() {
       years: getNum("#assump-years", 40),
       rebalance_year: getNum("#assump-rebalance-year", 2049),
       nps_unlock_year: getNum("#assump-nps-unlock-year", 2049),
-      nps_annuity_pct: getNum("#assump-nps-annuity-pct", 40)
+      nps_annuity_pct: (() => { const el = $("#assump-nps-annuity-pct"); return el && el.value !== "" && !isNaN(Number(el.value)) ? Number(el.value) : 40; })(),
+      birth_year: (() => { const v = getNum("#assump-birth-year", 0); return v >= 1900 && v <= new Date().getFullYear() ? v : ""; })(),
+      leftover: ($("#assump-leftover") || {}).value === "savings" ? "savings" : "spent"
     });
     appData.future_projections = computeProjection();
     saveAll();

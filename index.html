@@ -153,35 +153,40 @@
         <div class="fi-panel-head">
           <div>
             <h3>Path to Financial Independence</h3>
-            <span class="fi-panel-sub">Corpus to retire = 25× annual expense (4% safe withdrawal rule)</span>
+            <span class="fi-panel-sub" id="fi-sub">Worked out from your Future tab, year by year</span>
           </div>
         </div>
         <div class="fi-metrics">
           <div class="fi-metric">
             <div class="fi-label">FI Number Today</div>
             <div class="fi-value" id="fi-number">—</div>
-            <div class="fi-meta">25× current annual expense</div>
+            <div class="fi-meta" id="fi-number-meta">Money you can use, needed to stop working now</div>
           </div>
           <div class="fi-metric">
             <div class="fi-label">Years to FI</div>
             <div class="fi-value" id="years-to-fi">—</div>
-            <div class="fi-meta" id="years-to-fi-meta">At current trajectory</div>
+            <div class="fi-meta" id="years-to-fi-meta"></div>
           </div>
           <div class="fi-metric">
             <div class="fi-label">FI Coverage</div>
             <div class="fi-value" id="fi-coverage-big">—</div>
-            <div class="fi-meta" id="fi-coverage-meta">Of target reached</div>
+            <div class="fi-meta" id="fi-coverage-meta"></div>
           </div>
           <div class="fi-metric">
             <div class="fi-label">FI Year</div>
             <div class="fi-value" id="fi-year">—</div>
-            <div class="fi-meta" id="fi-year-meta">Projected</div>
+            <div class="fi-meta" id="fi-year-meta"></div>
           </div>
         </div>
         <div class="fi-progress" title="FI Coverage">
           <div class="fi-progress-bar" id="fi-progress-bar"></div>
           <div class="fi-progress-label" id="fi-progress-label">0%</div>
         </div>
+        <div class="fi-plan" id="fi-plan" role="status"></div>
+        <details class="fi-details" id="fi-details">
+          <summary>How this is worked out · change what counts</summary>
+          <div class="fi-details-body" id="fi-details-body"></div>
+        </details>
       </section>
 
       <!-- Secondary investor metrics -->
@@ -548,10 +553,13 @@
           <label class="field">Equity → Debt rebalance year <input type="number" id="assump-rebalance-year" value="2049"></label>
           <label class="field">PF/NPS unlock year (age 60) <input type="number" id="assump-nps-unlock-year" value="2049"></label>
           <label class="field">NPS annuity portion (%) <input type="number" id="assump-nps-annuity-pct" value="40" min="0" max="100"></label>
+          <label class="field">Your birth year <input type="number" id="assump-birth-year" min="1920" placeholder="e.g. 1989"></label>
+          <label class="field">Money left over each year
+            <select id="assump-leftover"><option value="spent">Treat as spent</option><option value="savings">Add to Savings</option></select></label>
           <button class="btn primary" id="btn-run-projection">Recompute</button>
           <button class="btn ghost" id="btn-unlock-all-years">Clear Year Locks</button>
         </div>
-        <p class="muted small" style="margin-top:6px"><b>Milestone rules:</b> At rebalance year, all Equity moves to FD (kills sequence-of-returns risk). At NPS unlock year, Retirement (PF+NPS) splits — 60% to FD, 40% to Pension Annuity (regulatory rule).</p>
+        <p class="muted small" style="margin-top:6px"><b>How the plan runs:</b> At the rebalance year, all Equity moves to FD (cuts sequence-of-returns risk). PF/NPS can't be spent before the unlock year (age 60); then it splits: the annuity portion buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. When income doesn't cover expenses and contributions, the gap comes out of money you can use: never PF/NPS before it unlocks, and never property you keep (choose which on the Dashboard's FI card). Income left over is treated as spent unless you choose Savings.</p>
         <div class="toggle-row">
           <label class="toggle-switch">
             <input type="checkbox" id="real-return-toggle">

@@ -13,14 +13,14 @@ All data lives in Firestore under your Google account, one table per kind of dat
 - **Simple mode** — one screen and one box: type or say what happened in plain English ("spent 500 on vegetables", "home loan left is 18 lakh") and Vault shows a check card before saving. Rule-based and fully in your browser; switch back to the detailed app anytime
 
 - **Net Worth Dashboard** with investor-grade KPIs: Liquid Net Worth, Debt-to-Asset Ratio, Months of Runway, Savings Rate, FI (Financial Independence) Coverage
-- **Path to Financial Independence** panel: FI Number (25× annual expense), Years to FI, FI Year + age, gradient progress bar
+- **Path to Financial Independence** panel, worked out year by year from the Future tab: the money you'd need to stop working now, the earliest year you could stop, your age then, and how long your plan's money lasts, with a "How this is worked out" breakdown
 - **Liquidity Ladder**: classify investments into Emergency / Short / Medium / Long buckets with rebalancing insights
 - **Gold by weight**: write the grams in a gold holding's notes ("50 g 22K", "12 units" for SGB) and Vault shows total grams and values them at today's gold rate (international price + India import duty, or your jeweller's rate)
 - **Savings accounts**: add bank balances as Investments holdings with Category = Savings (or the **+ Savings Account** button); they get their own Future row at a savings interest rate and count toward liquid net worth
 - **Future Projection** with year-by-year segments (income, investments, expenses) and per-year overrides
 - **Real-return toggle**: switch projection between nominal and today's purchasing power
 - **Monte Carlo Simulation**: 200 random paths with per-asset-class volatility, success rate, percentile fan chart, automatic diagnostics + fix suggestions
-- **Retirement milestones**: Equity → Debt rebalance year, PF/NPS unlock at age 60 with regulatory 60/40 split into Pension Annuity
+- **Retirement milestones**: Equity → Debt rebalance year, PF/NPS locked until it unlocks (age 60), then split into money you can use and a pension annuity that pays income
 - **Goals tracker**: time-bound milestones (retirement, education, home, etc.) with on-track status and required-contribution math
 - **Plan vs Actual** with monthly/annual view modes and editable Actual cells (per-period overrides)
 - **Expenses** with monthly/yearly/category filters and trend charts
@@ -97,19 +97,30 @@ vault/
 - Each investment segment has its own ROI, volatility, contribution schedule, and current balance.
 - Investment segments are fed by holdings: **Current Balance** = total current value and **Annual Contribution** = total *Annual Contrib* of the Investments-tab holdings in that category (Equity, FD, Gold, Retirement, Savings, Business) or of all Real Estate properties. Until a category has any Annual Contrib entered, its Future row keeps its previously saved plan value (highlighted amber).
 - Investment segments with no holdings behind them (custom categories, Pension Annuity) are edited directly on the Future tab.
-- Net worth = sum of investment balances over time.
-- Income and expenses are tracked separately (income assumed already allocated to investments + expenses).
-- Cash-flow shortfalls (income < expenses + contributions) draw proportionally from balances.
+- Net worth = sum of investment balances over time. The **Can use** column and the dashed chart line show the part you could actually spend that year.
+- Income and expense rows follow their own start/end years and yearly growth, so rent, EMIs and school fees stop when they end.
+- Cash-flow shortfalls (income < expenses + contributions) are drawn proportionally from **money you can use** only: never from PF/NPS before it unlocks, and never from property you keep. If that runs out, the year is marked **short**.
+- Income left over before you stop working is treated as spent by default; choose **Add to Savings** on the Future tab or the FI card to save it instead.
+- Ages come from **Your birth year** (Future tab or FI card); if it's blank, from the PF/NPS unlock year − 60. Phases follow when your work income ends.
 - Per-year overrides let you lock specific year values for what-if scenarios.
+
+### Financial Independence
+- **The test:** you're financially independent from the first year you could stop working (income rows marked "stops when I stop working", like Salary and Bonus, and all investment contributions end) and still pay every expense, every year, until the last projected year.
+- **FI number today:** the money you can use you'd need right now to stop working today and pass that test. **Coverage** = the money you can use now ÷ that number.
+- **Years to FI / FI year:** the earliest year you could stop, found by trying each year in turn.
+- **Your plan as entered:** whether the money you can use lasts through the last projected year, or the year it runs short.
+- **What counts:** Equity, FD, Gold, Savings and other investments, plus property you tick as something you'd sell (land and plots are ticked by default; homes and flats aren't). PF/NPS counts only from its unlock year. Loans with no EMI row in your expenses are paid off from your money first.
+- The quick 25× rule is still shown in the breakdown for comparison.
 
 ### Monte Carlo
 - 200 simulations with normal-distribution returns per segment.
 - Default volatility: Equity 18% · Gold 15% · FD 2% · Real Estate 8% · Retirement 4% · Business 30%.
-- Reports success rate (% staying positive through horizon), 10th/50th/90th percentile outcomes, and auto-generated fix suggestions when the plan is fragile.
+- Uses the same engine as the Future tab and FI card; only investment returns are random.
+- Reports success rate (% of futures that never run short), 10th/50th/90th percentile outcomes, and auto-generated fix suggestions when the plan is fragile.
 
 ### Retirement Milestones
 - **Equity → Debt rebalance year**: at the chosen year, all Equity moves to FD (kills sequence-of-returns risk post-retirement).
-- **PF/NPS unlock year** (default age 60): regulatory 60/40 split — 60% to FD, 40% to a Pension Annuity segment.
+- **PF/NPS unlock year** (default age 60): until then PF/NPS can't be spent. Then the annuity portion (default 40%) buys a pension that pays the Pension Annuity row's ROI every year as income, and the rest moves to FD. If only part of your bucket is NPS, lower the annuity % to match.
 - Both apply in deterministic projection and Monte Carlo.
 
 ## Simple Mode
