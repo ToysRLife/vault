@@ -1315,6 +1315,22 @@ function renderFIPanel(fi) {
       planEl.innerHTML = fiWhyHtml(fi, fx);
       planEl.querySelectorAll("[data-fi-fix]").forEach(btn => btn.addEventListener("click", () => {
         const f = fx.fixes[Number(btn.dataset.fiFix)];
+        if (f && f.applySegs) {
+          const { ids, from, to, names } = f.applySegs;
+          const rows = [];
+          (appData.projection_segments || []).forEach(s => {
+            if (!ids.includes(String(s.id))) return;
+            rows.push({ id: String(s.id), from: s.end_year });
+            s.end_year = typeof s.end_year === "string" ? String(to) : to;
+          });
+          const change = { kind: "segments", rows, to, name: `End year of ${names.join(", ")} (Future tab)`,
+            fromText: String(from), toText: String(to), on: new Date().toISOString().slice(0, 10) };
+          appData.assumptions = Object.assign({}, appData.assumptions, { fi_last_change: change });
+          saveAll();
+          renderAll();
+          toast(`Changed the end year of ${names.join(", ")} from ${from} to ${to}. Undo it on the FI card if you like.`);
+          return;
+        }
         if (!f || !f.apply) return;
         const key = Object.keys(f.apply)[0];
         const lbl = FI_FIX_LABELS[key] || { name: key, show: (v) => String(v) };
@@ -2709,7 +2725,7 @@ function fiFixes(fi) {
     for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (okAtStop({ expenseScale: m })) lo = m; else hi = m; }
     const pct = Math.min(50, Math.max(1, Math.ceil((1 - lo) * 100)));
     tryFix(`Spend ${pct}% less: about ${fmtINR(fi.expenseNow * pct / 100)} a year less at today's prices`, {},
-      { simOpts: { expenseScale: 1 - pct / 100 }, hint: "Lower your expenses on the Future tab" });
+      { simOpts: { expenseScale: 1 - pct / 100 }, hint: "Choose which expenses to lower on the Future tab" });
   }
   const lw = lastWorkYear();
   if (work.length && lw < end - 1) {
@@ -2718,10 +2734,16 @@ function fiFixes(fi) {
       const keepsGoing = (s.type === "income" && isWorkIncome(s)) || (s.type === "investment" && effectiveAnnual(s) > 0);
       return keepsGoing ? Object.assign({}, s, { end_year: Y }) : s;
     });
+    const moved = segs.filter(s => (Number(s.end_year) || 0) === lw &&
+      ((s.type === "income" && isWorkIncome(s)) || (s.type === "investment" && effectiveAnnual(s) > 0)));
+    const incomeNames = moved.filter(s => s.type === "income").map(s => s.name || "work income");
+    const sipNames = moved.filter(s => s.type === "investment").map(s => s.name || "investment");
     for (let y = lw + 1; y < Math.min(end, lw + 21); y++) {
       if (withPlanChanges({ segments: extendTo(y) }, () => !simulatePlan({ payOffLoans: true, stopAfter: y }).some(r => r.unpaid > 0))) {
-        fixes.push({ text: `Keep working until ${y}${ageP(y)}: ${y - lw} more year${y - lw === 1 ? "" : "s"} of ${work.map(s => s.name || "work income").join(", ")}`,
-          year: y + 1, apply: null, hint: "Change the end year of your work income (and SIPs) on the Future tab" });
+        fixes.push({ text: `Keep working until ${y}${ageP(y)}: ${y - lw} more year${y - lw === 1 ? "" : "s"} of ${incomeNames.join(", ")}`,
+          year: y + 1, apply: null,
+          applySegs: { ids: moved.map(s => String(s.id)), from: lw, to: y, names: incomeNames.concat(sipNames) },
+          hint: `Moves the end year of ${incomeNames.join(", ")}${sipNames.length ? ` and what you put into ${sipNames.join(", ")}` : ""} on the Future tab from ${lw} to ${y}` });
         break;
       }
     }
@@ -2750,7 +2772,10 @@ function renderFIChange() {
   if (!el) return;
   const A = appData.assumptions || {};
   const c = A.fi_last_change;
-  const current = c && c.key && JSON.stringify(A[c.key]) === JSON.stringify(c.to);
+  const segs = appData.projection_segments || [];
+  const current = c && (c.kind === "segments"
+    ? Array.isArray(c.rows) && c.rows.length > 0 && c.rows.every(r => { const x = segs.find(s => String(s.id) === r.id); return x && Number(x.end_year) === Number(c.to); })
+    : c.key && JSON.stringify(A[c.key]) === JSON.stringify(c.to));
   if (!current) { el.hidden = true; el.innerHTML = ""; return; }
   const d = c.on ? new Date(c.on + "T00:00:00") : null;
   const when = d && !isNaN(d) ? ` on ${d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "";
@@ -2759,7 +2784,9 @@ function renderFIChange() {
     <span class="fi-change-actions"><button type="button" class="btn btn-sm" data-fi-undo>Undo</button><button type="button" class="btn btn-sm ghost" data-fi-keep>Keep it</button></span>`;
   const clear = (undo) => {
     const next = Object.assign({}, appData.assumptions);
-    if (undo) { if (c.had) next[c.key] = c.from; else delete next[c.key]; }
+    if (undo && c.kind === "segments") {
+      c.rows.forEach(r => { const x = (appData.projection_segments || []).find(s => String(s.id) === r.id); if (x) x.end_year = r.from; });
+    } else if (undo) { if (c.had) next[c.key] = c.from; else delete next[c.key]; }
     delete next.fi_last_change;
     appData.assumptions = next;
     saveAll();
@@ -2782,7 +2809,7 @@ function fiWhyHtml(fi, fx) {
   const drivers = fx.drivers.length ? `<ul class="fi-why-list">${fx.drivers.map(d => `<li>${escapeHtml(d)}</li>`).join("")}</ul>` : "";
   const fixes = fx.fixes.length
     ? `<div class="fi-fix-title">Any one of these would give you an FI year (each was tried on your plan):</div>
-       <ul class="fi-fix-list">${fx.fixes.map((f, i) => `<li><span>${escapeHtml(f.text)}${f.hint ? `<em>${escapeHtml(f.hint)}</em>` : ""}</span><b>FI year ${f.year}${ageP(f.year)}</b>${f.apply ? `<button type="button" class="btn btn-sm" data-fi-fix="${i}">Use this</button>` : "<i></i>"}</li>`).join("")}</ul>`
+       <ul class="fi-fix-list">${fx.fixes.map((f, i) => `<li><span>${escapeHtml(f.text)}${f.hint ? `<em>${escapeHtml(f.hint)}</em>` : ""}</span><b>FI year ${f.year}${ageP(f.year)}</b>${f.apply || f.applySegs ? `<button type="button" class="btn btn-sm" data-fi-fix="${i}">Use this</button>` : "<i></i>"}</li>`).join("")}</ul>`
     : `<p class="fi-fix-none">None of the single changes Vault tries is enough on its own. Try a few together: spend less, keep working longer${fx.work.length ? ` than ${fi.lastWork}` : ""}, or count more of your property.</p>`;
   return `<b>Why there's no FI year yet.</b> ${why} Your plan runs until ${fi.end}${ageP(fi.end)}.${drivers}${fixes}`;
 }
