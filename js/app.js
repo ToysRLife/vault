@@ -4210,6 +4210,8 @@ function init() {
 
 // Called once data is in place (after sign-in, or when sample data starts)
 function onVaultDataReady() {
+  // Bring Future rows up to date from holdings first, so this month's snapshot uses the right net worth
+  try { autoSyncSegmentBalances(); } catch (e) { console.warn("sync before snapshot failed:", e); }
   takeNetWorthSnapshot(false);   // auto-snapshot net worth once per month (skips if no data)
   renderAll();                   // empty state shows a welcome card with an opt-in to load sample data
 }
