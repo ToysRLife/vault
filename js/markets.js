@@ -130,6 +130,19 @@
     const units = u ? parseFloat(u[1].replace(/,/g, "")) : NaN;
     return { isin: i[1].toUpperCase(), units: units > 0 ? units : null };
   }
+  // Latest NAV we have for a fund: { nav, date } (or null)
+  function navFor(isin) {
+    const n = fundState()[String(isin || "").toUpperCase()];
+    return n && Number(n.nav) > 0 ? { nav: Number(n.nav), date: String(n.date || ""), name: String(n.name || "") } : null;
+  }
+  // The fund's notes with a new number of units: replaces its one "… units", or adds one. null if the units are in the name.
+  function notesWithUnits(h, units) {
+    const notes = String(h.notes || "");
+    if (UNITS_RE.test(String(h.entity || ""))) return null;
+    const total = (+Number(units).toFixed(3)) + " units";
+    if (UNITS_RE.test(notes)) return notes.replace(UNITS_RE, total);
+    return total + (notes.trim() ? " " + notes.trim() : "");
+  }
   function applyFunds() {
     const navs = fundState();
     let changed = 0;
@@ -321,7 +334,7 @@
     Promise.all([refreshSilver(false), refreshFunds(false)]).then(([a, b]) => { if (a || b) afterChange(); });
   }
 
-  window.VaultMarkets = { isSilverHolding, parseSilver, silverRate, parseFund, apply, refreshSilver, refreshFunds, afterChange, start, renderSilverCard, renderFundsCard, store };
+  window.VaultMarkets = { isSilverHolding, parseSilver, silverRate, parseFund, navFor, notesWithUnits, ISIN_RE, apply, refreshSilver, refreshFunds, afterChange, start, renderSilverCard, renderFundsCard, store };
   window.renderSilverCard = renderSilverCard;
   window.renderFundsCard = renderFundsCard;
   document.addEventListener("DOMContentLoaded", () => { if (!window.VaultCloud) start(); });

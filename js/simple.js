@@ -75,6 +75,10 @@
   const stripWeights = (t) => t.replace(WEIGHTS, " ");
   const gtxt = (g) => (+Number(g).toFixed(3)).toLocaleString("en-IN") + " g";
   const GOLD = () => window.VaultGold || null;
+  const MK = () => window.VaultMarkets || null;
+  const ISIN_IN = /\b(inf[0-9a-z]{9})\b/i;
+  const UNITS_SAID = /(\d[\d,]*(?:\.\d+)?)\s*units?\b/;
+  const utxt = (u) => (+Number(u).toFixed(3)).toLocaleString("en-IN") + " units";
 
   /* ---------------- words the rules look for ---------------- */
   const QUESTION = /\?\s*$|^(how|what|show|tell me|do i|am i|did i|can i|could i|which|when|where)\b/;
@@ -165,15 +169,42 @@
     return byScore(savingsHoldings(), "entity", t).find((h) => t.includes(String(h.entity).toLowerCase().trim()) ||
       nameWords(h.entity).some((w) => stem(w) !== "saving" && wordIn(w, t))) || null;
   }
+  // Words in fund names that don't tell one holding from another
+  const NAME_NOISE = new Set(["direct", "growth", "regular", "option", "idcw", "dividend", "reinvestment", "payout", "mutual", "the"]);
+  // Words that alone are too common to point at one holding ("cap", "savings"); two of them together still can
+  const NAME_COMMON = new Set(["saving", "savings", "bank", "money", "gold", "silver", "equity", "debt", "liquid", "index", "large", "mid", "midcap", "small",
+    "smallcap", "cap", "multi", "flexi", "nifty", "sensex", "india", "indian", "tax", "saver", "value", "focused", "hybrid", "balanced", "advantage",
+    "term", "short", "long", "income", "opportunities", "bluechip", "top", "new", "prudential", "life", "deposit", "account"]);
+  const ownWords = (h) => nameWords(h.entity).filter((w) => !NAME_NOISE.has(w));
+  // How a holding matches a sentence: name words found, plus its Owner ("HUF", "Ruby")
+  function pointAt(h, t) {
+    const ws = ownWords(h), hit = ws.filter((w) => wordIn(w, t));
+    const owner = nameWords(h.owner).filter((w) => !hit.includes(w) && wordIn(w, t)).length;
+    const strong = hit.length >= 2 || hit.some((w) => !NAME_COMMON.has(stem(w)) && !NAME_COMMON.has(w));
+    return { h, n: hit.length + owner, all: ws.length > 0 && hit.length === ws.length, ok: strong || nameHit(h.entity, t) };
+  }
+  // Holdings a sentence names, best first; `top` is the best group (more than one means we should ask)
+  function matchHoldings(pool, t) {
+    const scored = pool.map((h) => pointAt(h, t)).filter((x) => x.ok && x.n > 0).sort((a, b) => b.n - a.n || (b.all - a.all));
+    if (!scored.length) return { list: [], top: [] };
+    const best = scored.filter((x) => x.n === scored[0].n);
+    const whole = best.filter((x) => x.all);
+    return { list: scored.map((x) => x.h), top: (whole.length ? whole : best).map((x) => x.h) };
+  }
+  // Funds valued daily (units + ISIN in the notes)
+  const isPricedFund = (h) => !!(MK() && MK().parseFund(h));
   function findHoldings(t) {
     const pool = investments().filter((h) => !isSavingsCategory(h.category));
-    const byName = byScore(pool, "entity", t);
-    if (byName.length) return { list: byName, kind: null };
+    const isin = t.match(ISIN_IN);
+    const byIsin = isin ? pool.filter((h) => fundIsin(h) === isin[1].toUpperCase()) : [];
+    if (byIsin.length) return { list: byIsin, top: byIsin, kind: null };
+    const named = matchHoldings(pool, t);
+    if (named.list.length) return { list: named.list, top: named.top, kind: null };
     const kind = INV_KINDS.find((k) => k.re.test(t));
-    if (!kind) return { list: [], kind: null };
-    let list = pool.filter((h) => kind.ent.test(h.entity || ""));
+    if (!kind) return { list: [], top: [], kind: null };
+    let list = pool.filter((h) => kind.ent.test(h.entity || "") || (kind.label === "Mutual fund" && isPricedFund(h)));
     if (!list.length) list = pool.filter((h) => String(h.category || "").toLowerCase() === kind.cat.toLowerCase());
-    return { list, kind };
+    return { list, top: list, kind };
   }
   function normLoanType(w) {
     const s = String(w || "").toLowerCase();
@@ -195,7 +226,7 @@
   }
   function moneyIn(t) {
     // Weights and gold purity ("10 g", "22K") are not money
-    let tm = stripWeights(t).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
+    let tm = stripWeights(t.replace(/\binf[0-9a-z]{9}\b/gi, " ")).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
     if (/\b(gold|sgb|jewell?ery)\b/.test(t) && (/\b(rate|price)\b/.test(t) || tm !== t)) tm = tm.replace(/\b(14|18|22|24)\s*k\b/g, " ");
     return parseAmount(tm);
   }
@@ -260,15 +291,23 @@
       const invHit = INV_KINDS.some((k) => k.re.test(t));
       if (/\b(salary|income|bonus)\b/.test(t) && !invHit) return incomePlan(t, yearly);
       const hs = findHoldings(t);
-      if (hs.list.length > 1) return ask("Which investment is that for?", hs.list.map((h) => ({ label: h.entity, plan: () => contributionPlan(h, yearly) })));
-      if (hs.list.length === 1) return contributionPlan(hs.list[0], yearly);
+      if (hs.top.length > 1) return ask("Which investment is that for?", hs.top.map((h) => ({ label: h.entity, plan: () => contributionPlan(h, yearly) })));
+      if (hs.top.length === 1) return contributionPlan(hs.top[0], yearly);
     }
     if (EARN.test(t) && /\brefund\b/.test(t) && amt) return refundPlan(t, ctx.raw, amt, when);
+    // Mutual fund units: "bought 50 units of HDFC Mid Cap for 5,000", "HDFC Mid Cap is 3,000 units"
+    const us = t.match(UNITS_SAID);
+    if (MK() && us && !/\b(gold|sgb|sovereign|silver)\b/.test(t)) {
+      const plan = fundUnitsPlan(ctx, parseFloat(us[1].replace(/,/g, "")), amt, when);
+      if (plan) return plan;
+    }
 
     const type = guessType(t);
     const signal = type !== "spend" || SPEND_CATS.some(([re]) => re.test(t)) || SPEND.test(t);
     if (!amt && !signal) return info("Sorry, I didn't catch that.", "Try saying it like: “Spent 500 on vegetables”, “Add 10 lakh to NPS” or “Salary 1 lakh came”.");
-    return draftPlan(draftFor(type, ctx));
+    const d = draftFor(type, ctx);
+    if (d.choices && d.choices.length > 1) return askHolding(d, ctx);
+    return draftPlan(d);
   }
 
   // Best guess of what kind of thing happened. The check card lets you change it.
@@ -280,7 +319,7 @@
     const addVerb = ADD_VERB.test(t);
     const savingsHit = SAVINGS_WORDS.test(t) || /\bbank\b/.test(t);
     const holdHit = INV_KINDS.some((k) => k.re.test(t)) || /\binvest/.test(t) ||
-      investments().some((h) => !isSavingsCategory(h.category) && nameHit(h.entity, t));
+      investments().some((h) => !isSavingsCategory(h.category) && (nameHit(h.entity, t) || pointAt(h, t).ok && pointAt(h, t).n > 0));
     const setVerb = SETV.test(t) && !SPEND.test(t) && !EARN.test(t) && !addVerb;
     if (EARN.test(t) && !addVerb) return "income";
     if (savingsHit || holdHit) {
@@ -345,7 +384,19 @@
         else if (sv) { d.target = "inv:" + sv.id; if (savingsHoldings().length > 1) d.guessed.target = true; }
         else d.target = "new:Savings:Savings Account";
       } else if (invHit) {
-        if (hs.list.length) { d.target = "inv:" + hs.list[0].id; if (hs.list.length > 1) d.guessed.target = true; }
+        const isinSaid = t.match(ISIN_IN);
+        const newFund = type === "add" && /\b(sip|sips|mutual ?funds?|mf)\b/.test(t) &&
+          (/\bnew\b/.test(t) || !!isinSaid && !investments().some((h) => fundIsin(h) === isinSaid[1].toUpperCase()));
+        if (newFund) {
+          d.target = "new:Equity:Mutual fund";
+          const nm = phraseAfter(t.replace(ISIN_IN, " "), "mutual funds?|funds?|sip in|sip into");
+          if (nm && !/^(of|for|from)$/i.test(nm)) { d.name = nm; d.guessed.name = true; }
+        } else if (hs.top.length) {
+          d.target = "inv:" + hs.top[0].id;
+          // Several fit: a name that fits more than one (Self and HUF funds), or many of a kind, asks which;
+          // two or three of a kind ("gold is now 6.5 lakh") show the check card with the guess highlighted
+          if (hs.top.length > 1) { d.guessed.target = true; if (!hs.kind || hs.top.length > 3) { d.choices = hs.top.map((h) => h.id); d.kindLabel = hs.kind ? hs.kind.label : ""; } }
+        }
         else d.target = "new:" + hs.kind.cat + ":" + hs.kind.label;
       } else if (type === "set" && PROPERTY_WORDS.test(t)) {
         const hit = byScore(props, "property", t);
@@ -366,7 +417,162 @@
       else { d.target = "loan:" + matches[0].id; if (matches.length > 1) d.guessed.target = true; }
     }
     if (!d.name) d.name = defaultNameFor(d, t);
+    // A new holding: whose account it is (an Owner you already use, named in the sentence) and a fund's ISIN
+    if (d.target && d.target.startsWith("new:") && !/^new:Savings/.test(d.target)) {
+      d.owner = ownerIn(t);
+      const isin = t.match(ISIN_IN);
+      if (isin && /^new:Equity/.test(d.target)) d.isin = isin[1].toUpperCase();
+      if (d.owner && d.name && !d.nameTouched) d.name = withOwnerPrefix(d.name, d.owner);
+    }
     return d;
+  }
+  const fundIsin = (h) => { const p = MK() && MK().parseFund(h); return p ? p.isin : ""; };
+  const owners = () => Array.from(new Set(investments().map((h) => String(h.owner || "").trim()).filter(Boolean)));
+  // An Owner you already use that the sentence names ("new HUF mutual fund …"); else Self, if you use it
+  function ownerIn(t) {
+    const all = owners();
+    const said = all.find((o) => nameWords(o).length && nameWords(o).every((w) => wordIn(w, t)));
+    return said || (all.includes("Self") ? "Self" : "");
+  }
+  // Your HUF holdings are called "HUF …": a new one follows the same pattern
+  function withOwnerPrefix(name, owner) {
+    const mine = investments().filter((h) => String(h.owner || "").trim() === owner && !isSavingsCategory(h.category));
+    const prefixed = mine.length && mine.every((h) => String(h.entity || "").toLowerCase().startsWith(owner.toLowerCase() + " "));
+    return prefixed && !name.toLowerCase().startsWith(owner.toLowerCase() + " ") ? owner + " " + name : name;
+  }
+  // "Which one?" when a sentence fits several holdings. Many, across accounts: the account first.
+  function askHolding(d, ctx) {
+    const list = d.choices.map(holdingById).filter(Boolean);
+    const pick = (h) => {
+      const d2 = Object.assign({}, d, { target: "inv:" + h.id, choices: null, guessed: Object.assign({}, d.guessed, { target: false }) });
+      if (d2.type === "add") d2.from = defaultFrom(d2, ctx.t);
+      return draftPlan(d2);
+    };
+    const q = d.type === "add" ? "Which one did you add " + money(d.amount) + " to?" : "Which one is now " + money(d.amount) + "?";
+    const extra = d.type === "add" && d.kindLabel ? [{ label: "A new " + (d.kindLabel === "Gold" ? "gold holding" : d.kindLabel.toLowerCase()), plan: () => {
+      const d2 = Object.assign({}, d, { target: "new:Equity:" + d.kindLabel, choices: null, guessed: {} });
+      if (d.kindLabel !== "Mutual fund") d2.target = "new:" + (INV_KINDS.find((k) => k.label === d.kindLabel) || { cat: "Equity" }).cat + ":" + d.kindLabel;
+      d2.name = defaultNameFor(d2, ctx.t); d2.owner = ownerIn(ctx.t); d2.from = defaultFrom(d2, ctx.t);
+      return draftPlan(d2);
+    } }] : [];
+    return chooseHolding(list, q, pick, extra);
+  }
+  function chooseHolding(list, q, pick, extra) {
+    const accts = Array.from(new Set(list.map((h) => String(h.owner || "").trim())));
+    const oneList = (hs) => ask(q, hs.map((h) => ({ label: h.entity + " · " + money(lakhToRs(h.current_value_lakh)), plan: () => pick(h) })).concat(extra || []));
+    if (list.length > 6 && accts.length > 1) {
+      return ask("Which account?", accts.map((o) => {
+        const hs = list.filter((h) => String(h.owner || "").trim() === o);
+        return { label: (o || "No owner set") + " · " + hs.length + (hs.length === 1 ? " holding" : " holdings"), plan: () => oneList(hs) };
+      }), true);
+    }
+    return oneList(list);
+  }
+
+  /* ---------------- mutual funds in units ---------------- */
+  // Get prices for new ISINs now (a second try if a price update was already running), then redraw
+  function priceSoon(then) {
+    setTimeout(() => {
+      const m = MK(); if (!m) return;
+      const go = () => Promise.resolve(m.refreshFunds(false)).catch(() => false);
+      go().then(() => go()).then(() => { if (then) then(); m.afterChange(); });
+    }, 0);
+  }
+  // A new fund bought with money: once its NAV is in, work out the units (amount ÷ NAV)
+  function unitsAfterPrice(id, amt) {
+    priceSoon(() => {
+      const m = MK(), h = holdingById(id);
+      if (!m || !h) return;
+      const p = m.parseFund(h);
+      if (!p || p.units) return;
+      const n = m.navFor(p.isin);
+      if (n && amt > 0) { const notes = m.notesWithUnits(h, Math.round(amt / n.nav * 1000) / 1000); if (notes !== null) h.notes = notes; }
+    });
+  }
+  function fundUnitsPlan(ctx, units, amt, when) {
+    const t = ctx.t, m = MK();
+    if (!(units > 0)) return null;
+    const adding = /\b(bought|buy|added|add|got|purchased|invested|invest|sip|allotted)\b/.test(t);
+    const funds = investments().filter((h) => !isSavingsCategory(h.category) && m.parseFund(h));
+    const isin = (t.match(ISIN_IN) || [])[1];
+    let top = isin ? funds.filter((h) => m.parseFund(h).isin === isin.toUpperCase()) : matchHoldings(funds, t).top;
+    if (!top.length) {
+      if (isin) return adding ? newFundUnitsPlan(ctx, units, amt, isin.toUpperCase(), when) : info("I couldn't find a fund with ISIN " + isin.toUpperCase() + ".", "To add it, say “bought " + (+units) + " units of " + isin.toUpperCase() + " Axis Bluechip for 5,000” with its name.");
+      const named = matchHoldings(investments().filter((h) => !isSavingsCategory(h.category)), t).top;
+      if (named.length === 1) return info(named[0].entity + " isn't counted in units yet.", "Add its ISIN to the notes on the Investments tab, like “" + (+units) + " units INF846K01DP8”. Or say “" + named[0].entity + " is worth 1.2 lakh”.");
+      if (!funds.length) return info("To count a fund in units, I need its ISIN.", "Say it like “bought " + (+units) + " units of INF846K01DP8 Axis Bluechip for 5,000”. The ISIN (12 characters starting INF) is on your statement.");
+      top = funds;
+    }
+    const go = (h) => (adding ? fundAddUnitsPlan(h, units, amt, t, when) : fundSetUnitsPlan(h, units));
+    if (top.length > 1) return chooseHolding(top, adding ? "Which fund did you buy " + utxt(units) + " of?" : "Which fund has " + utxt(units) + "?", go);
+    return go(top[0]);
+  }
+  function fundAddUnitsPlan(h, units, amt, t, when) {
+    const m = MK(), p = m.parseFund(h);
+    if (!p.units && lakhToRs(h.current_value_lakh) > 0) return info("First tell me how many units " + h.entity + " has in total.", "Say it like “" + h.entity + " is 1,250 units”, then add the new units.");
+    const total = (p.units || 0) + units;
+    const notes = m.notesWithUnits(h, total);
+    if (notes === null) return info("Please add this in the Investments tab.", h.entity + " has its units in its name, so I can't safely change the note.");
+    const n = m.navFor(p.isin);
+    const value = n ? Math.round(total * n.nav) : null;
+    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const rows = [["Into", h.entity], ["Units", utxt(p.units || 0) + " → " + utxt(total)]];
+    rows.push(["Worth", value != null ? money(value) + " at NAV " + exact(n.nav) + (n.date ? " (" + n.date + ")" : "") : "Updates when there's a price"]);
+    if (amt) rows.push(["You paid", money(amt)]);
+    if (src.label) rows.push(["Paid from", src.label]);
+    rows.push(["When", whenLabel(when)]);
+    return confirmPlan({
+      look: "invest", label: "Units added", big: "+ " + utxt(units), rows,
+      note: amt ? "" : "Say what you paid too, like “bought " + (+units) + " units of " + h.entity + " for 5,000”, and I'll take it from your savings and add it to what you invested.",
+      title: "Added " + utxt(units) + " to " + h.entity, amount: amt || (n ? units * n.nav : 0),
+      apply: () => {
+        h.notes = notes;
+        if (value != null) h.current_value_lakh = rsToLakh(value);
+        if (amt) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt); moveSavings(src.sv, -amt); }
+      }
+    });
+  }
+  function fundSetUnitsPlan(h, units) {
+    const m = MK(), p = m.parseFund(h);
+    const notes = m.notesWithUnits(h, units);
+    if (notes === null) return info("Please change this one in the Investments tab.", h.entity + " has its units in its name, so I can't safely change the note.");
+    const n = m.navFor(p.isin);
+    const value = n ? Math.round(units * n.nav) : null;
+    const rows = [["Holding", h.entity], ["Before", p.units ? utxt(p.units) : "No units yet"], ["Now", utxt(units)]];
+    rows.push(["Worth", value != null ? money(value) + " at NAV " + exact(n.nav) + (n.date ? " (" + n.date + ")" : "") : "Updates when there's a price"]);
+    return confirmPlan({
+      look: "update", label: "Update " + h.entity, big: utxt(units), rows,
+      note: "Its value will follow the fund's daily price.",
+      title: h.entity + " is " + utxt(units), amount: value || 0,
+      apply: () => { h.notes = notes; if (value != null) h.current_value_lakh = rsToLakh(value); if (!n) priceSoon(); }
+    });
+  }
+  function newFundUnitsPlan(ctx, units, amt, isin, when) {
+    const t = ctx.t, m = MK();
+    const said = phraseAfter(t.replace(ISIN_IN, " ").replace(/\s+/g, " "), "units? of|units? in|mutual funds?|funds?|of|in");
+    const owner = ownerIn(t);
+    const name = uniqueName(withOwnerPrefix(said && !/^(of|for|from)$/i.test(said) ? said : "Mutual fund", owner), lowerSet(investments().map((h) => h.entity)));
+    const n = m.navFor(isin);
+    const value = n ? Math.round(units * n.nav) : (amt || 0);
+    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const rows = [["New", name + " · Mutual funds & stocks"], ["Units", utxt(units)], ["ISIN", isin]];
+    if (owner) rows.push(["Account", owner]);
+    rows.push(["Worth", n ? money(value) + " at NAV " + exact(n.nav) : (amt ? money(amt) + " until I get its price" : "Updates when I get its price")]);
+    if (amt) rows.push(["You paid", money(amt)]);
+    if (src.label) rows.push(["Paid from", src.label]);
+    rows.push(["When", whenLabel(when)]);
+    return confirmPlan({
+      look: "invest", label: "New mutual fund", big: utxt(units), rows,
+      note: said ? "" : "Tip: say its name too, like “bought " + (+units) + " units of " + isin + " Axis Bluechip”. You can rename it on the Investments tab.",
+      title: "Added " + name, amount: amt || value,
+      apply: () => {
+        investments().push({ id: nextId(investments()), entity: name, term: "Long Term", category: "Equity", expiry: "",
+          invested_lakh: amt ? rsToLakh(amt) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
+          owner, client_id: "", policy_number: "", due_date: "", notes: (+Number(units).toFixed(3)) + " units " + isin + " · Added in Simple mode" });
+        moveSavings(src.sv, -(amt || 0));
+        if (!n) priceSoon();
+      }
+    });
   }
   const incomePhrase = (t) => { const w = phraseAfter(t, "from|for"); return /\b(bank|savings?|account|salary)\b/i.test(w) ? "" : w; };
 
@@ -496,6 +702,13 @@
       const name = h ? h.entity : prop ? prop.property : nm;
       const fromOutside = d.type === "add" && d.from === "none" && via;
       if (!h && !prop && !isNew && !isNewProp) need(d.type === "add" ? "Pick where the money went." : "Pick which one.");
+      const fp = h && MK() ? MK().parseFund(h) : null;
+      const fnav = fp && fp.units ? (MK().navFor(fp.isin) || (lakhToRs(h.current_value_lakh) > 0 ? { nav: lakhToRs(h.current_value_lakh) / fp.units, date: "" } : null)) : null;
+      if (fp && fp.units && d.type === "set") {
+        need(h.entity + " is valued by units (" + utxt(fp.units) + " × the latest NAV), so its value updates by itself. To change it, say “" + h.entity + " is " + (+fp.units.toFixed(3)).toLocaleString("en-IN") + " units”.");
+      }
+      if (fp && fp.units && d.type === "add" && !fnav) need("I don't have a price for " + h.entity + " yet, so I can't work out the units. Say it in units instead, like “bought 50 units of " + h.entity + "”.");
+      if (fp && fp.units && d.type === "add" && MK().notesWithUnits(h, fp.units) === null) need("Please add this in the Investments tab: " + h.entity + " has its units in its name.");
       if (isWeighedGold(h)) {
         const g = GOLD().parseGold(h).grams;
         need(d.type === "set"
@@ -503,29 +716,45 @@
           : h.entity + " is counted in grams. Say it like “bought 10 g gold for 75,000” instead.");
       }
       const before = h ? lakhToRs(h.current_value_lakh) : prop ? Number(prop.current_value || 0) : 0;
-      const after = d.type === "add" ? before + amt : amt;
-      if (isNew || isNewProp) { if (name) p.rows.push(["New", name + " · " + (isNewProp ? "House & land" : (GROUP_NAMES[newCat] || newCat))]); }
+      // Money into a daily-priced fund buys units at the latest NAV, so the next price update keeps it
+      const addUnits = fp && fp.units && fnav && d.type === "add" ? Math.round(amt / fnav.nav * 1000) / 1000 : 0;
+      const after = addUnits ? Math.round((fp.units + addUnits) * fnav.nav) : d.type === "add" ? before + amt : amt;
+      if (isNew || isNewProp) {
+        if (name) p.rows.push(["New", name + " · " + (isNewProp ? "House & land" : (GROUP_NAMES[newCat] || newCat))]);
+        if (isNew && d.owner) p.rows.push(["Account", d.owner]);
+        if (isNew && d.isin) p.rows.push(["ISIN", d.isin]);
+      }
       else if (name) p.rows.push([d.type === "add" ? "Into" : "Which", name + " (" + arrow(before, after) + ")"]);
+      if (addUnits) {
+        p.rows.push(["Units", utxt(fp.units) + " → " + utxt(fp.units + addUnits)]);
+        p.note = "Bought at the latest NAV, " + exact(fnav.nav) + (fnav.date ? " (" + fnav.date + ")" : "") + ". If your statement shows a different number of units, say “" + h.entity + " is " + (+(fp.units + addUnits).toFixed(3)).toLocaleString("en-IN") + " units” with the right number.";
+      }
+      if (isNew && /^Equity$/i.test(newCat) && d.isin) p.note = "I'll get its price and work out the units at today's NAV. If your statement shows a different number, say “" + (nm || "the fund") + " is 500 units” with the right number.";
+      else if (isNew && d.target === "new:Equity:Mutual fund" && !d.isin) p.note = "To value it daily, add its ISIN (12 characters starting INF, on your statement): say “new mutual fund " + (nm || "Axis Bluechip") + " 50,000 INF846K01DP8”.";
       if (fromOutside) p.rows.push(["Money from", via]);
       const sv = d.type === "add" && d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
       if (sv) {
         p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
         if (!covers(sv, amt)) need(notEnough(sv));
-        if (h && !isSavingsCategory(h.category)) p.note = "You still own this money, so “I have” stays the same.";
+        if (h && !isSavingsCategory(h.category) && !addUnits) p.note = "You still own this money, so “I have” stays the same.";
       }
       if (d.type === "set" && !isNew && !isNewProp && before !== after && name) p.note = (after > before ? "Up by " : "Down by ") + money(Math.abs(after - before)) + ".";
       p.title = d.type === "add" ? "Added " + money(amt) + " to " + (name || "savings") + (fromOutside ? " from " + via : "") : (name || "Balance") + " is now " + money(amt);
       p.apply = () => {
         if (h) {
+          if (addUnits) h.notes = MK().notesWithUnits(h, fp.units + addUnits);
           h.current_value_lakh = rsToLakh(after);
           if (d.type === "add" && !isSavingsCategory(h.category)) h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt);
         } else if (prop) {
           prop.current_value = after;
         } else if (isNew) {
           const savings = /^Savings$/i.test(newCat);
-          investments().push({ id: nextId(investments()), entity: nm, term: savings ? "Short Term" : "Long Term", category: newCat,
+          const id = nextId(investments());
+          investments().push({ id, entity: nm, term: savings ? "Short Term" : "Long Term", category: newCat,
             expiry: "", invested_lakh: savings ? "" : rsToLakh(amt), current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
-            realized_profit_lakh: 0, owner: "", client_id: "", policy_number: "", due_date: "", notes: "Added in Simple mode" + (fromOutside ? " · from " + via : "") });
+            realized_profit_lakh: 0, owner: savings ? "" : (d.owner || ""), client_id: "", policy_number: "", due_date: "",
+            notes: (d.isin ? d.isin + " · " : "") + "Added in Simple mode" + (fromOutside ? " · from " + via : "") });
+          if (d.isin) unitsAfterPrice(id, amt);
         } else if (isNewProp) {
           const props = appData.real_estate || (appData.real_estate = []);
           props.push({ id: nextId(props), property: nm, address: "", owner: "", purchase_year: "", acquired_cost: "", current_value: amt,
@@ -795,10 +1024,18 @@
         : info("I don't know your bank balance yet.", "Tell me: “My savings is 1.5 lakh”.");
     }
     const hs = findHoldings(t);
-    if (hs.list.length) {
-      const total = hs.list.reduce((s, h) => s + lakhToRs(h.current_value_lakh), 0);
-      return { kind: "answer", text: (hs.list.length === 1 ? hs.list[0].entity + " is worth " : "Together they're worth ") + money(total) + ".", sub: "",
-        bars: hs.list.length > 1 ? hs.list.map((h) => ({ label: h.entity, value: lakhToRs(h.current_value_lakh) })) : [] };
+    const worth = (list) => list.reduce((s, h) => s + lakhToRs(h.current_value_lakh), 0);
+    if (hs.kind && hs.kind.label === "Mutual fund" && hs.list.length > 1) {
+      const accts = Array.from(new Set(hs.list.map((h) => String(h.owner || "").trim())));
+      const by = accts.map((o) => ({ label: (o || "No owner set") + " · " + hs.list.filter((h) => String(h.owner || "").trim() === o).length + " funds", value: worth(hs.list.filter((h) => String(h.owner || "").trim() === o)) }))
+        .sort((a, b) => b.value - a.value);
+      return { kind: "answer", text: "Your " + hs.list.length + " mutual funds are worth " + money(worth(hs.list)) + ".",
+        sub: accts.length > 1 ? "By account:" : "", bars: accts.length > 1 ? by : hs.list.map((h) => ({ label: h.entity, value: lakhToRs(h.current_value_lakh) })) };
+    }
+    if (hs.top.length) {
+      const total = worth(hs.top);
+      return { kind: "answer", text: (hs.top.length === 1 ? hs.top[0].entity + " is worth " : "Together they're worth ") + money(total) + ".", sub: "",
+        bars: hs.top.length > 1 ? hs.top.map((h) => ({ label: h.entity, value: lakhToRs(h.current_value_lakh) })) : [] };
     }
     const have = totalAssets(), owe = totalLiabilities();
     return { kind: "answer", text: "Your money after loans is " + money(have - owe) + ".", sub: "You have " + money(have) + " and owe " + money(owe) + ".", bars: [] };
