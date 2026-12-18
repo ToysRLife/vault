@@ -288,9 +288,9 @@
     const accountTiles = owners.length > 1 || (owners.length === 1 && owners[0] !== "") ? `
       <div class="summary-row mf-accounts">${owners.map((k) => {
         const list = byOwner.get(k), t = totals(list);
-        return `<div class="summary" data-mf-owner="${escapeHtml(k)}"><span class="label">${k ? escapeHtml(k) : "No owner set"} · ${list.length} fund${list.length === 1 ? "" : "s"}</span><span class="value">${escapeHtml(fmtINR(t.value))}</span><span class="meta">${t.inv > 0 ? `Invested ${escapeHtml(fmtINR(t.inv))} · ${gainText(t)}` : "No Invested amounts yet"}</span></div>`;
+        return `<div class="summary" data-mf-owner="${escapeHtml(k)}"><span class="label">${k ? escapeHtml(k) : "No owner set"} · ${list.length} fund${list.length === 1 ? "" : "s"}</span><span class="value">${escapeHtml(fmtINR(t.value))}</span>${t.inv > 0 ? `<span class="meta">Invested ${escapeHtml(fmtINR(t.inv))}</span><span class="meta">${gainText(t)}</span>` : `<span class="meta">No Invested amounts yet</span>`}</div>`;
       }).join("")}</div>
-      <p class="muted small">Each tile is one account, from the fund's Owner (set it when you edit the holding).</p>` : "";
+      <p class="muted small">Accounts come from each fund's Owner on the Investments tab.</p>` : "";
     card.hidden = false;
     card.innerHTML = `
       <div class="card-head"><h3>Mutual funds</h3><span class="card-sub">Units and ISIN are read from each fund's notes, e.g. “125.5 units INF879O01027”</span></div>

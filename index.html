@@ -214,6 +214,13 @@
         </div>
       </div>
 
+      <!-- Gold, silver and mutual funds at today's price, side by side (the holdings themselves are on the Investments tab) -->
+      <div class="market-row" id="market-row">
+        <div class="card" id="gold-card" hidden></div>
+        <div class="card" id="silver-card" hidden></div>
+        <div class="card" id="funds-card" hidden></div>
+      </div>
+
       <!-- Historical Net Worth -->
       <div class="card">
         <div class="card-head">
@@ -289,9 +296,6 @@
         <div class="summary"><span class="label">Realised Profit</span><span class="value" id="inv-realised">—</span></div>
         <div class="summary"><span class="label">Annual Contributions</span><span class="value" id="inv-annual-contrib">—</span></div>
       </div>
-      <div class="card" id="gold-card" hidden></div>
-      <div class="card" id="silver-card" hidden></div>
-      <div class="card" id="funds-card" hidden></div>
       <div class="card">
         <div class="card-head"><h3>By Asset Class</h3></div>
         <canvas id="chart-inv-category"></canvas>
