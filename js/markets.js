@@ -263,20 +263,44 @@
     }
     const navs = fundState();
     const priced = all.filter((x) => x.p.units && navs[x.p.isin] && Number(navs[x.p.isin].nav) > 0);
-    const value = priced.reduce((t, x) => t + Math.round((Number(x.h.current_value_lakh) || 0) * 100000), 0);
     const dates = priced.map((x) => navs[x.p.isin].date).filter(Boolean).sort();
     const noUnits = all.filter((x) => !x.p.units).map((x) => escapeHtml(x.h.entity || x.p.isin));
     const notFound = all.filter((x) => x.p.units && navs[x.p.isin] && navs[x.p.isin].error === "not-found" && !(Number(navs[x.p.isin].nav) > 0)).map((x) => escapeHtml(x.h.entity || x.p.isin));
     const offline = all.some((x) => x.p.units && (!navs[x.p.isin] || (!(Number(navs[x.p.isin].nav) > 0) && navs[x.p.isin].error === "offline")));
     const fetched = priced.map((x) => navs[x.p.isin].fetched_at || 0).sort((a, b) => b - a)[0] || 0;
+    // Totals for a set of funds: value, what went in, and the gain on the funds that have an Invested amount
+    const totals = (list) => {
+      let value = 0, inv = 0, valueWithInv = 0;
+      list.forEach((x) => {
+        const v = Math.round((Number(x.h.current_value_lakh) || 0) * 100000);
+        value += v;
+        if (x.h.invested_lakh !== "" && x.h.invested_lakh != null && !isNaN(Number(x.h.invested_lakh))) { inv += Number(x.h.invested_lakh) * 100000; valueWithInv += v; }
+      });
+      const gain = valueWithInv - inv;
+      return { value, inv, gain, pct: inv > 0 ? gain / inv * 100 : null };
+    };
+    const gainText = (t) => t.inv > 0 ? `<span class="${t.gain >= 0 ? "gain-pos" : "gain-neg"}">${t.gain >= 0 ? "+" : "−"}${escapeHtml(fmtINR(Math.abs(t.gain)))} (${t.pct >= 0 ? "+" : "−"}${Math.abs(t.pct).toFixed(1)}%)</span>` : "—";
+    const all_t = totals(all);
+    // One tile per account (each fund's Owner, e.g. Self or HUF), when funds are in more than one
+    const byOwner = new Map();
+    all.forEach((x) => { const k = String(x.h.owner || "").trim(); if (!byOwner.has(k)) byOwner.set(k, []); byOwner.get(k).push(x); });
+    const owners = Array.from(byOwner.keys()).sort((a, b) => (a === "") - (b === "") || totals(byOwner.get(b)).value - totals(byOwner.get(a)).value);
+    const accountTiles = owners.length > 1 || (owners.length === 1 && owners[0] !== "") ? `
+      <div class="summary-row mf-accounts">${owners.map((k) => {
+        const list = byOwner.get(k), t = totals(list);
+        return `<div class="summary" data-mf-owner="${escapeHtml(k)}"><span class="label">${k ? escapeHtml(k) : "No owner set"} · ${list.length} fund${list.length === 1 ? "" : "s"}</span><span class="value">${escapeHtml(fmtINR(t.value))}</span><span class="meta">${t.inv > 0 ? `Invested ${escapeHtml(fmtINR(t.inv))} · ${gainText(t)}` : "No Invested amounts yet"}</span></div>`;
+      }).join("")}</div>
+      <p class="muted small">Each tile is one account, from the fund's Owner (set it when you edit the holding).</p>` : "";
     card.hidden = false;
     card.innerHTML = `
       <div class="card-head"><h3>Mutual funds</h3><span class="card-sub">Units and ISIN are read from each fund's notes, e.g. “125.5 units INF879O01027”</span></div>
       <div class="summary-row">
-        <div class="summary"><span class="label">Funds at today's price</span><span class="value">${priced.length} of ${all.length}</span></div>
-        <div class="summary"><span class="label">Worth today</span><span class="value">${escapeHtml(fmtINR(value))}</span></div>
+        <div class="summary"><span class="label">Worth today</span><span class="value">${escapeHtml(fmtINR(all_t.value))}</span><span class="meta">${priced.length} of ${all.length} funds at today's price</span></div>
+        <div class="summary"><span class="label">Invested</span><span class="value">${all_t.inv > 0 ? escapeHtml(fmtINR(all_t.inv)) : "—"}</span></div>
+        <div class="summary"><span class="label">Gain</span><span class="value">${gainText(all_t)}</span></div>
         <div class="summary"><span class="label">Latest NAV</span><span class="value">${dates.length ? escapeHtml(dates[dates.length - 1]) : "—"}</span></div>
       </div>
+      ${accountTiles}
       ${noUnits.length ? `<p class="muted small">${noUnits.join(", ")}: add the units you hold to the notes, e.g. “125.5 units”.</p>` : ""}
       ${notFound.length ? `<p class="muted small">No price found for ${notFound.join(", ")}: check the ISIN (12 characters starting INF).</p>` : ""}
       ${offline ? `<p class="muted small">Couldn't reach the fund price service (no internet?). Values stay as they were.</p>` : ""}
