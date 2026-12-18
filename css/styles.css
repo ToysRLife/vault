@@ -2015,3 +2015,10 @@ input:focus, select:focus, textarea:focus {
 .gold-settings summary { cursor: pointer; font-size: 13px; color: var(--text-muted); }
 .gold-settings[open] summary { margin-bottom: 8px; }
 .gold-missing { margin: 6px 0 0; }
+
+/* Five FI numbers: today, year, then, years to go, coverage */
+.fi-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.fi-panel .fi-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .fi-kpis, .fi-panel .fi-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .fi-kpis, .fi-panel .fi-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .fi-kpis { grid-template-columns: 1fr; } }

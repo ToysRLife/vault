@@ -116,6 +116,7 @@ vault/
 - **Your plan as entered:** whether the money you can use lasts through the last projected year, or the year it runs short.
 - **What counts:** Equity, FD, Gold, Savings and other investments, plus property you tick as something you'd sell (land and plots are ticked by default; homes and flats aren't). PF/NPS counts only from its unlock year. Loans with no EMI row in your expenses are paid off from your money first.
 - The quick 25× rule is still shown in the breakdown for comparison.
+- **FI Number Then**: the money you can use you'd need at the end of your last working year (when you reach FI) to never run short, in that year's ₹ and in today's money, next to what the plan says you'd have by then.
 - **When there's no FI year**, the card says why: when your work income ends, the year your money runs out even if you work until then, and what's behind it (tax, the move from equity to FD). It then lists single changes that would give you an FI year, each tried on your plan: save leftover income, change the spending order, move equity to FD later, plan to a younger age, spend X% less, or work N more years. Settings changes and "keep working" (which moves the end year of your work income and the contributions ending with it) have a **Use this** button; "spend less" says what to change on the Future tab, since you choose which expenses to cut. After a **Use this**, a note under the card names the setting and its old and new value, with **Undo** and **Keep it**.
 
 ### Tax (India, FY 2026-27 rules)
@@ -180,6 +181,12 @@ For each gold holding (Category = Gold, or a name with Gold/SGB), put the weight
 Vault then sets the holding's value to **grams × today's rate**. The Investments tab shows a Gold card with total grams, the rate and each holding's value; Simple mode shows grams in "See all" and answers "How much gold do I have?".
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
+
+## Silver and Mutual Funds at Today's Price
+Like gold (`js/markets.js`):
+- **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.
+- **Mutual funds**: a holding whose notes have the fund's **ISIN** and **units** ("125.5 units INF879O01027") is valued at units × the latest NAV from [mf.captnemo.in](https://mf.captnemo.in) (public, CORS-enabled, AMFI data). Refreshed when older than 6 hours, or with **↻ Refresh prices**.
+- The Investments tab shows a **Silver** and a **Mutual funds** card with the key numbers only. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
 
 ## Credit Card Statement Parsing
 

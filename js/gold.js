@@ -31,6 +31,7 @@
 
   function isGoldHolding(h) {
     if (!h || (typeof isSavingsCategory === "function" && isSavingsCategory(h.category))) return false;
+    if (/\bINF[0-9A-Z]{9}\b/i.test(String(h.notes || ""))) return false;   // a gold mutual fund: priced by NAV (js/markets.js)
     return /^gold$/i.test(String(h.category || "").trim()) || /\b(gold|sgb|sovereign)\b/i.test(String(h.entity || ""));
   }
 
