@@ -2024,7 +2024,22 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 420px) { .fi-kpis { grid-template-columns: 1fr; } }
 
 /* Mutual funds card: totals and one tile per account */
-#funds-card .summary .meta { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+#funds-card .summary .meta { display: block; font-size: 12px; color: var(--text-muted); }
 #funds-card .gain-pos { color: var(--success, #16a34a); }
 #funds-card .gain-neg { color: var(--danger, #dc2626); }
 #funds-card .mf-accounts { margin-top: 10px; }
+
+/* Dashboard: Gold, Silver and Mutual funds side by side */
+.market-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 18px; align-items: stretch; }
+.market-row > .card { margin-bottom: 0; min-width: 0; display: flex; flex-direction: column; }
+.market-row .card-head { flex-wrap: wrap; row-gap: 2px; margin-bottom: 12px; }
+.market-row .card-head .card-sub { flex-basis: 100%; margin-left: 0; }
+.market-row .summary-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.market-row .summary-row > .summary:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.market-row .summary { padding: 10px 12px; min-width: 0; }
+.market-row .summary .value { font-size: 16px; overflow-wrap: anywhere; }
+.market-row .muted.small { margin: 6px 0 0; }
+.market-row .gold-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.market-row .gold-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
+.market-row .gold-field input { width: 100%; max-width: 200px; }
+@media (max-width: 700px) { .market-row { grid-template-columns: 1fr; } }

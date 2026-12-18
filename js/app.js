@@ -724,6 +724,10 @@ function renderDashboard() {
   vEl.className = "kpi-value " + (variance > 0 ? "text-danger" : "text-success");
 
   renderDashboardFI(fi);
+  // Gold, silver and mutual funds at today's price (one row on the Dashboard)
+  if (typeof renderGoldCard === "function") renderGoldCard();
+  if (typeof renderSilverCard === "function") renderSilverCard();
+  if (typeof renderFundsCard === "function") renderFundsCard();
 
   // "As of" date string
   const asOf = $("#dash-as-of");
@@ -838,9 +842,6 @@ function renderInvestments() {
     const a = defEl.querySelector("[data-goto-settings]");
     if (a) a.addEventListener("click", (e) => { e.preventDefault(); const n = document.querySelector('.nav-item[data-tab="settings"]'); if (n) n.click(); setTimeout(() => { const c = $("#inv-cat-editor"); if (c) c.scrollIntoView({ block: "start" }); }, 50); });
   }
-  if (typeof renderGoldCard === "function") renderGoldCard();
-  if (typeof renderSilverCard === "function") renderSilverCard();
-  if (typeof renderFundsCard === "function") renderFundsCard();
   syncInvestmentBalancesFromHoldings(false);
   renderCategoryPlan($("#inv-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && !["property", "annuity"].includes(segRole(s))), renderInvestments);
 }

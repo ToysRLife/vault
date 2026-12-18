@@ -178,7 +178,7 @@ For each gold holding (Category = Gold, or a name with Gold/SGB), put the weight
 - `50 g`, `50 gms`, `25g + 30g` (added up), `2 tola`, `1 kg`; for SGBs `12 units` (1 unit = 1 gram)
 - purity: `22K`, `18 kt` or a hallmark (`916`, `750`, `999`); if missing, ornaments count as 22K and SGB / coins / bars as 24K
 
-Vault then sets the holding's value to **grams × today's rate**. The Investments tab shows a Gold card with total grams, the rate and each holding's value; Simple mode shows grams in "See all" and answers "How much gold do I have?".
+Vault then sets the holding's value to **grams × today's rate**. The Dashboard shows a Gold card with total grams, worth today and the rate; Simple mode shows grams in "See all" and answers "How much gold do I have?".
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
@@ -186,7 +186,15 @@ Vault then sets the holding's value to **grams × today's rate**. The Investment
 Like gold (`js/markets.js`):
 - **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.
 - **Mutual funds**: a holding whose notes have the fund's **ISIN** and **units** ("125.5 units INF879O01027") is valued at units × the latest NAV from [mf.captnemo.in](https://mf.captnemo.in) (public, CORS-enabled, AMFI data). Refreshed when older than 6 hours, or with **↻ Refresh prices**.
-- The Investments tab shows a **Silver** and a **Mutual funds** card with the key numbers only. The Mutual funds card also shows worth today, invested and gain, plus **one tile per account** from each fund's **Owner** (for example Self or HUF), with that account's value, invested and gain %. Gain counts only funds with an *Invested* amount. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
+- The **Dashboard** shows the **Gold**, **Silver** and **Mutual funds** cards side by side in one row, with the key numbers only (the holdings themselves stay on the Investments tab). The Mutual funds card also shows worth today, invested and gain, plus **one tile per account** from each fund's **Owner** (for example Self or HUF), with that account's value, invested and gain %. Gain counts only funds with an *Invested* amount. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
+
+## Mutual Funds in Simple Mode
+Simple mode understands part of a fund's name and its **Owner**, and asks when a sentence fits more than one fund (the account first when there are many):
+- **Money in**: "SIP 5,000 in HUF Parag Parikh", "invested 25,000 in HDFC Mid Cap". For a fund priced daily, the money buys units at the latest NAV and the units in its notes go up, so the next price update keeps it.
+- **Units**: "bought 50 units of HDFC Mid Cap for 5,000", "HDFC Mid Cap is 3,000 units". A fund priced daily can't be given a typed value; say its units instead.
+- **A fund's ISIN** points straight at it: "SIP 10,000 in INF179K01XQ0".
+- **New fund**: "new HUF mutual fund Axis Bluechip 50,000 INF846K01DP8" (owner HUF, named like your other HUF funds; the units are worked out once its price is in), or "bought 500 units of INF846K01DP8 Axis Bluechip for 50,000". Without an ISIN it's added at the amount you say, and isn't priced daily.
+- **Questions**: "How much are my mutual funds worth?" gives the total and each account.
 
 ## Credit Card Statement Parsing
 
