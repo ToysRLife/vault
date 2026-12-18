@@ -182,6 +182,9 @@ Vault then sets the holding's value to **grams × today's rate**. The Investment
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Investments by Account
+Set each holding's **Owner** (for example Self, HUF or a family member) and the Investments tab's **By account** card shows each account's holdings, invested amount, current value, gain and gain %, with **Show only** to filter the holdings table to that account. Gain counts only holdings with an *Invested* amount (bank savings count at their balance); the card says how many were left out.
+
 ## Silver and Mutual Funds at Today's Price
 Like gold (`js/markets.js`):
 - **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.

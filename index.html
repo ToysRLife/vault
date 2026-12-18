@@ -289,6 +289,10 @@
         <div class="summary"><span class="label">Realised Profit</span><span class="value" id="inv-realised">—</span></div>
         <div class="summary"><span class="label">Annual Contributions</span><span class="value" id="inv-annual-contrib">—</span></div>
       </div>
+      <div class="card" id="inv-accounts-card">
+        <div class="card-head"><h3>By account</h3><span class="card-sub">Grouped by each holding's Owner, e.g. Self or HUF</span></div>
+        <div id="inv-accounts"></div>
+      </div>
       <div class="card" id="gold-card" hidden></div>
       <div class="card" id="silver-card" hidden></div>
       <div class="card" id="funds-card" hidden></div>
@@ -301,6 +305,7 @@
           <h3>Holdings</h3>
           <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add this year. Each category's totals are below.</span>
         </div>
+        <div id="inv-filter-chip"></div>
         <div class="table-scroll"><table id="tbl-investments" class="data-table"></table></div>
         <p class="muted small" id="inv-return-defaults"></p>
       </div>
