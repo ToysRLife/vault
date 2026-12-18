@@ -817,8 +817,19 @@ function renderInvestments() {
     ]
   });
 
+  // By account (each holding's Owner), and the holdings table, optionally for one account only
+  renderAccountSummary();
+  const ownerOf = (h) => String(h.owner || "").trim();
+  if (invOwnerFilter !== null && !appData.investments.some(h => ownerOf(h) === invOwnerFilter)) invOwnerFilter = null;
+  const shown = invOwnerFilter === null ? appData.investments : appData.investments.filter(h => ownerOf(h) === invOwnerFilter);
+  const chip = $("#inv-filter-chip");
+  if (chip) {
+    chip.innerHTML = invOwnerFilter === null ? "" : `<span class="filter-chip">Showing ${escapeHtml(invOwnerFilter || "holdings with no owner")} only · ${shown.length} of ${appData.investments.length} <button type="button" class="btn-mini" data-clear-owner>Show all</button></span>`;
+    const b = chip.querySelector("[data-clear-owner]");
+    if (b) b.onclick = () => { invOwnerFilter = null; renderInvestments(); };
+  }
   // Table
-  renderTable("tbl-investments", appData.investments, [
+  renderTable("tbl-investments", shown, [
     { key: "entity", label: "Entity" },
     { key: "category", label: "Category" },
     { key: "term", label: "Term" },
@@ -4224,6 +4235,56 @@ function deleteRow(entityName, id) {
   toast("Deleted");
 }
 function closeModal() { $("#modal").classList.add("hidden"); }
+
+/* -------------------- By account (Investments tab) -------------------- */
+// Holdings grouped by their Owner (Self, HUF, a family member…): what each account has, what went in and the gain.
+// Gain counts only holdings with an Invested amount (bank savings count as invested = balance).
+let invOwnerFilter = null;   // null = all holdings; "" = holdings with no owner; else that owner's holdings
+function renderAccountSummary() {
+  const el = $("#inv-accounts");
+  if (!el) return;
+  const groups = new Map();
+  (appData.investments || []).forEach(h => {
+    const k = String(h.owner || "").trim();
+    if (!groups.has(k)) groups.set(k, { n: 0, cur: 0, inv: 0, curWithInv: 0, noInv: 0, funds: 0 });
+    const g = groups.get(k);
+    const cur = Number(h.current_value_lakh || 0) * 100000;
+    g.n++; g.cur += cur;
+    if (hasValue(h.invested_lakh) || isSavingsCategory(h.category)) { g.inv += investedRupees(h); g.curWithInv += cur; } else g.noInv++;
+    const f = window.VaultMarkets ? window.VaultMarkets.parseFund(h) : null;
+    if (f && f.units) g.funds++;
+  });
+  const keys = Array.from(groups.keys()).sort((a, b) => (a === "") - (b === "") || groups.get(b).cur - groups.get(a).cur);
+  if (!keys.length || (keys.length === 1 && keys[0] === "")) {
+    el.innerHTML = `<p class="muted small">Set the <b>Owner</b> on your holdings (for example Self, HUF or a family member's name) to see each account's value and gain here.</p>`;
+    return;
+  }
+  const row = (k) => {
+    const g = groups.get(k);
+    const gain = g.curWithInv - g.inv;
+    const pct = g.inv > 0 ? gain / g.inv * 100 : null;
+    const cls = gain > 0 ? "gain-pos" : gain < 0 ? "gain-neg" : "";
+    return `<tr data-owner="${escapeHtml(k)}"${invOwnerFilter === k ? ' class="active"' : ""}>
+      <td><b>${k ? escapeHtml(k) : "No owner set"}</b>${g.funds ? ` <span class="muted small">· ${g.funds} fund${g.funds === 1 ? "" : "s"} priced daily</span>` : ""}</td>
+      <td class="num">${g.n}</td>
+      <td class="num">${g.inv > 0 ? fmtINR(g.inv) : "—"}</td>
+      <td class="num">${fmtINR(g.cur)}</td>
+      <td class="num ${cls}">${g.inv > 0 ? (gain >= 0 ? "+" : "−") + fmtINR(Math.abs(gain)) : "—"}</td>
+      <td class="num ${cls}">${pct == null ? "—" : (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%"}</td>
+      <td class="actions"><button type="button" class="btn-mini" data-show-owner="${escapeHtml(k)}">${invOwnerFilter === k ? "Showing" : "Show only"}</button></td>
+    </tr>${g.noInv ? `<tr class="acct-note"><td colspan="7" class="muted small">${g.noInv} ${g.noInv === 1 ? "holding has" : "holdings have"} no Invested amount, so ${g.noInv === 1 ? "it's" : "they're"} left out of the gain.</td></tr>` : ""}`;
+  };
+  el.innerHTML = `<div class="table-scroll"><table class="data-table acct-table">
+    <thead><tr><th>Account (Owner)</th><th class="num">Holdings</th><th class="num">Invested</th><th class="num">Current</th><th class="num">Gain</th><th class="num">Gain %</th><th></th></tr></thead>
+    <tbody>${keys.map(row).join("")}</tbody></table></div>`;
+  el.querySelectorAll("[data-show-owner]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.showOwner;
+    invOwnerFilter = invOwnerFilter === k ? null : k;
+    renderInvestments();
+    const t = $("#tbl-investments");
+    if (t && invOwnerFilter !== null) t.scrollIntoView({ block: "nearest" });
+  }));
+}
 
 /* -------------------- Investment categories (Settings) -------------------- */
 // Which built-in category or your own category a holding's category text belongs to ("Other" if none)
