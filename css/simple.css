@@ -198,3 +198,34 @@ body.simple-mode .app-main { display: none !important; }
 #simple-app .s-btn-main:disabled { opacity: .45; cursor: not-allowed; }
 /* Long check cards scroll; keep "Yes, save it" in view */
 #simple-app .s-sheet .s-btn-main { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 0 0 10px #fff; }
+
+/* ---------- Suggestions while typing, the preview line, the savings question, follow-ups ---------- */
+.s-suggest { display: flex; flex-direction: column; gap: 6px; min-height: 44px; }
+.s-sg-hint { font-size: 13px; font-weight: 700; color: var(--s-muted); }
+.s-chip-tpl { background: var(--s-soft); }
+.s-chip-acct { border-color: var(--s-upd); color: var(--s-upd); background: var(--s-upd-bg); }
+.s-chip-hold { border-color: var(--s-inv); color: var(--s-inv); }
+.s-chip-val { border-style: dashed; }
+.s-chip-ask { background: var(--s-in-bg); border-color: transparent; color: #123E8F; }
+.s-chips.s-wrap { flex-wrap: wrap; overflow: visible; }
+.s-preview { font-size: 15px; font-weight: 600; line-height: 1.35; background: var(--s-soft); border-radius: 14px; padding: 9px 12px; }
+.s-preview > span { color: var(--s-inv); font-weight: 800; margin-right: 2px; }
+.s-listen-inner .s-preview { text-align: left; }
+.s-choice-f .s-flabel { font-size: 15px; font-weight: 800; color: var(--s-ink); margin-bottom: 4px; }
+.s-choice-f.s-need .s-flabel { color: var(--s-out); }
+.s-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-choice { border: 2px solid var(--s-edge); background: #fff; color: var(--s-ink); border-radius: 14px; padding: 8px 12px; min-height: 52px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; font-size: 15px; font-weight: 700; flex: 1 1 140px; }
+.s-choice small { font-size: 12px; font-weight: 600; color: var(--s-muted); }
+.s-choice.on { border-color: var(--s-in); background: var(--s-in-bg); }
+.s-choice.on::after { content: "✓"; position: absolute; }
+.s-choice { position: relative; }
+.s-choice.on::after { right: 10px; top: 8px; color: var(--s-in); font-weight: 900; }
+.s-more { margin: 0; }
+.s-more .s-inputbox { min-height: 54px; }
+.s-more .s-send { color: var(--s-in); }
+/* What you type is dark on white whatever the main app's theme (it was white-on-white on the dark theme) */
+#simple-app .s-inputbox input { color: var(--s-ink); -webkit-text-fill-color: var(--s-ink); caret-color: var(--s-ink); }
+#simple-app .s-inputbox input::placeholder { color: var(--s-muted); -webkit-text-fill-color: var(--s-muted); opacity: 1; }
+/* the follow-up box sits inside the rounded box, without a second border */
+#simple-app .s-sheet .s-inputbox input[type="text"] { border: 0; min-height: 0; padding: 10px 0; background: transparent; box-shadow: none; }

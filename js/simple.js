@@ -79,6 +79,22 @@
   const ISIN_IN = /\b(inf[0-9a-z]{9})\b/i;
   const UNITS_SAID = /(\d[\d,]*(?:\.\d+)?)\s*units?\b/;
   const utxt = (u) => (+Number(u).toFixed(3)).toLocaleString("en-IN") + " units";
+  // The price per unit you bought at: "at NAV 98.5", "unit price 98.5", "@ 98.5", "98.5 per unit"
+  const NAV_SAID = /\b(?:at\s+)?(?:a\s+)?(?:nav|unit price|price per unit)\s*(?:of|is|was|=|:)?\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)|@\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)|(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:per unit|a unit|each)\b/;
+  function navIn(t) {
+    const m = String(t || "").match(NAV_SAID);
+    if (!m) return 0;
+    const v = parseFloat(String(m[1] || m[2] || m[3]).replace(/,/g, ""));
+    return v > 0 ? v : 0;
+  }
+  const stripNav = (t) => String(t || "").replace(NAV_SAID, " ");
+  const navTxt = (n) => "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 4 });
+  // A fund's name without "Fund", "Direct", "Growth", numbers…: "HUF Parag Parikh Flexi Cap"
+  function shortName(h) {
+    const ws = String(h.entity || "").replace(/[()\[\]]/g, " ").split(/\s+/)
+      .filter((w) => w && !/\d/.test(w) && !/^(fund|funds|direct|plan|growth|regular|option|idcw|dividend|reinvestment|payout|the|-|–)$/i.test(w));
+    return ws.slice(0, 4).join(" ") || String(h.entity || "");
+  }
 
   /* ---------------- words the rules look for ---------------- */
   const QUESTION = /\?\s*$|^(how|what|show|tell me|do i|am i|did i|can i|could i|which|when|where)\b/;
@@ -226,7 +242,7 @@
   }
   function moneyIn(t) {
     // Weights and gold purity ("10 g", "22K") are not money
-    let tm = stripWeights(t.replace(/\binf[0-9a-z]{9}\b/gi, " ")).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
+    let tm = stripWeights(stripNav(t.replace(/\binf[0-9a-z]{9}\b/gi, " "))).replace(/\b(14|18|22|24)\s*(kt|karat|carat|ct)\b/g, " ");
     if (/\b(gold|sgb|jewell?ery)\b/.test(t) && (/\b(rate|price)\b/.test(t) || tm !== t)) tm = tm.replace(/\b(14|18|22|24)\s*k\b/g, " ");
     return parseAmount(tm);
   }
@@ -285,6 +301,16 @@
       const w = GOLD().gramsIn(t, /\b(sgb|sovereign|bonds?)\b/.test(t));
       if (w.count && w.grams > 0 && (goldWords.test(t) || goldHoldings().some((h) => nameHit(h.entity, t)))) return goldWeightPlan(t, w.grams, amt, when);
     }
+    // Gold with no grams: ask for them (gold is counted by weight)
+    if (GOLD() && goldWords.test(t) && !/\b(rate|price)\b/.test(t) && !/\bloans?\b/.test(t) && !PLAN.test(t)) {
+      const bond = /\b(sgb|sovereign|bonds?)\b/.test(t);
+      const adding = /\b(bought|buy|added|add|got|purchased|gifted|received|invested|put)\b/.test(t) || (!amt && !SETV.test(t));
+      const rateLine = goldRateLine();
+      if (!amt && adding) return more(bond ? "How many units of SGB?" : "How much gold?", ctx.raw, bond ? "e.g. 5 units for 60,000" : "e.g. 10 g for 1,20,000",
+        goldGramChips(t, 0, bond), (bond ? "Units, and what you paid if you like." : "Grams, and what you paid if you like.") + (rateLine ? " " + rateLine + "." : ""));
+      if (amt && adding && !bond && GOLD().rate24() && goldHoldings().every((h) => GOLD().parseGold(h)))
+        return more("How many grams did " + money(amt) + " buy?", ctx.raw, "e.g. 9.5 g 22K", goldGramChips(t, amt, false), "Gold is counted in grams, so its value follows today's rate." + (rateLine ? " " + rateLine + "." : ""));
+    }
     // Monthly plans: "my PF is 12,500 a month", "salary is 1 lakh per month"
     if (PLAN.test(t) && amt) {
       const yearly = YEARLY.test(t) ? amt : amt * 12;
@@ -304,7 +330,20 @@
 
     const type = guessType(t);
     const signal = type !== "spend" || SPEND_CATS.some(([re]) => re.test(t)) || SPEND.test(t);
-    if (!amt && !signal) return info("Sorry, I didn't catch that.", "Try saying it like: “Spent 500 on vegetables”, “Add 10 lakh to NPS” or “Salary 1 lakh came”.");
+    if (!amt && !signal) return more("Sorry, I didn't catch that. What happened?", "", "e.g. Spent 500 on petrol",
+      templates().map((c) => ({ label: c.label, text: c.text })), "Pick a start below and finish it, or say it your way.");
+    // Money into an investment, but how much? (amount or units)
+    if (type === "add" && !amt && !us) {
+      const hs = findHoldings(t), one = hs.top.length === 1 ? hs.top[0] : null;
+      if ((hs.top.length || hs.kind) && !(one && isSavingsCategory(one.category))) {
+        const fp = one && MK() ? MK().parseFund(one) : null, n = fp && MK().navFor(fp.isin);
+        const chips = amountChips(one, fp);
+        if (fp && fp.units && !ADD_VERB.test(t) && !/\b(bought|buy)\b/.test(t)) chips.push({ label: "Total is now " + utxt(fp.units), text: "is " + (+fp.units.toFixed(3)) + " units" });
+        const what = one ? " " + shortName(one) : /\bnew\b/.test(t) ? " the new fund" : hs.kind && hs.top.length <= 1 ? " the " + hs.kind.label.toLowerCase() : "";
+        return more("How much did you put in" + what + "?", ctx.raw,
+          fp ? "e.g. 5,000 or 50 units" : "e.g. 5,000", chips, fp && n ? "Latest NAV " + navTxt(n.nav) + (n.date ? " (" + n.date + ")" : "") + ". You can add the price you paid, like “at NAV 98.5”." : "");
+      }
+    }
     const d = draftFor(type, ctx);
     if (d.choices && d.choices.length > 1) return askHolding(d, ctx);
     return draftPlan(d);
@@ -355,20 +394,20 @@
 
   function draftFor(type, ctx, prev) {
     const t = ctx.t || "";
-    const d = { type, amount: prev ? prev.amount : (ctx.amt || 0), when: prev ? prev.when : (ctx.when || 0), raw: ctx.raw || "", guessed: {} };
+    const d = { type, amount: prev ? prev.amount : (ctx.amt || 0), when: prev ? prev.when : (ctx.when || 0), raw: ctx.raw || "", guessed: {}, nav: prev ? prev.nav : navIn(t) };
     const sv = pickSavings(t);
     if (type === "spend") {
       const hit = SPEND_CATS.find(([re]) => re.test(t));
       d.cat = hit ? hit[3] : "";
       if (!hit && (WITHDRAW.test(t) || phraseAfter(t, "on|for"))) { d.cat = "Something else"; d.guessed.cat = !WITHDRAW.test(t); }
-      d.from = /\b(credit card|card)\b/.test(t) ? "card" : /\bcash\b/.test(t) ? "cash" : (sv && covers(sv, d.amount) ? svKey(sv) : "none");
+      d.from = /\b(credit card|card)\b/.test(t) ? "card" : /\bcash\b/.test(t) ? "cash" : savingsSaid(t, "out");
       const at = t.match(/\b(?:at|from)\s+([a-z][a-z0-9&' -]{1,28}?)(?:\s+(?:for|on|with|by|using|today|yesterday)\b|$)/);
       d.merchant = at && !/\b(bank|savings?|account)\b/.test(at[1]) ? titleCase(at[1].trim()) : "";
     } else if (type === "income") {
       d.source = /salary/.test(t) ? "Salary" : /bonus/.test(t) ? "Bonus" : /\brent\b/.test(t) ? "Rent received"
         : /interest/.test(t) ? "Interest" : /dividend/.test(t) ? "Dividend" : /\bgift/.test(t) ? "Gift" : incomePhrase(t) ? "Something else" : "Money received";
       if (d.source === "Something else") d.guessed.source = true;
-      d.into = sv ? svKey(sv) : "none";
+      d.into = savingsSaid(t, "in");
     } else if (type === "add" || type === "set") {
       d.target = "";
       const hs = findHoldings(t), invHit = hs.list.length || hs.kind;
@@ -515,22 +554,23 @@
     if (notes === null) return info("Please add this in the Investments tab.", h.entity + " has its units in its name, so I can't safely change the note.");
     const n = m.navFor(p.isin);
     const value = n ? Math.round(total * n.nav) : null;
-    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const mine = navIn(t);   // the price you bought at ("at NAV 98.5"), if you said it
+    const paid = amt || (mine ? Math.round(units * mine) : 0);
     const rows = [["Into", h.entity], ["Units", utxt(p.units || 0) + " → " + utxt(total)]];
-    rows.push(["Worth", value != null ? money(value) + " at NAV " + exact(n.nav) + (n.date ? " (" + n.date + ")" : "") : "Updates when there's a price"]);
-    if (amt) rows.push(["You paid", money(amt)]);
-    if (src.label) rows.push(["Paid from", src.label]);
+    rows.push(["Worth", value != null ? money(value) + " at NAV " + navTxt(n.nav) + (n.date ? " (" + n.date + ")" : "") : "Updates when there's a price"]);
+    if (paid) rows.push(["You paid", money(paid) + (!amt && mine ? " (" + utxt(units) + " × " + navTxt(mine) + ")" : "")]);
     rows.push(["When", whenLabel(when)]);
-    return confirmPlan({
+    const plan = confirmPlan({
       look: "invest", label: "Units added", big: "+ " + utxt(units), rows,
-      note: amt ? "" : "Say what you paid too, like “bought " + (+units) + " units of " + h.entity + " for 5,000”, and I'll take it from your savings and add it to what you invested.",
-      title: "Added " + utxt(units) + " to " + h.entity, amount: amt || (n ? units * n.nav : 0),
-      apply: () => {
-        h.notes = notes;
-        if (value != null) h.current_value_lakh = rsToLakh(value);
-        if (amt) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt); moveSavings(src.sv, -amt); }
-      }
+      note: paid ? "" : "Say what you paid too, like “bought " + (+units) + " units of " + shortName(h) + " for 5,000” or “at NAV " + (n ? +n.nav.toFixed(2) : 100) + "”, to add it to what you invested.",
+      title: "Added " + utxt(units) + " to " + h.entity, amount: paid || (n ? units * n.nav : 0), money: paid ? moneyQ(t, paid, -1) : null
     });
+    plan.apply = () => {
+      h.notes = notes;
+      if (value != null) h.current_value_lakh = rsToLakh(value);
+      if (paid) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + paid); moveSavings(pickedSv(plan), -paid); }
+    };
+    return plan;
   }
   function fundSetUnitsPlan(h, units) {
     const m = MK(), p = m.parseFund(h);
@@ -552,27 +592,27 @@
     const said = phraseAfter(t.replace(ISIN_IN, " ").replace(/\s+/g, " "), "units? of|units? in|mutual funds?|funds?|of|in");
     const owner = ownerIn(t);
     const name = uniqueName(withOwnerPrefix(said && !/^(of|for|from)$/i.test(said) ? said : "Mutual fund", owner), lowerSet(investments().map((h) => h.entity)));
-    const n = m.navFor(isin);
-    const value = n ? Math.round(units * n.nav) : (amt || 0);
-    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
+    const n = m.navFor(isin), mine = navIn(t);
+    const paid = amt || (mine ? Math.round(units * mine) : 0);
+    const value = n ? Math.round(units * n.nav) : mine ? Math.round(units * mine) : (paid || 0);
     const rows = [["New", name + " · Mutual funds & stocks"], ["Units", utxt(units)], ["ISIN", isin]];
     if (owner) rows.push(["Account", owner]);
-    rows.push(["Worth", n ? money(value) + " at NAV " + exact(n.nav) : (amt ? money(amt) + " until I get its price" : "Updates when I get its price")]);
-    if (amt) rows.push(["You paid", money(amt)]);
-    if (src.label) rows.push(["Paid from", src.label]);
+    rows.push(["Worth", n ? money(value) + " at NAV " + navTxt(n.nav) : (value ? money(value) + " until I get its price" : "Updates when I get its price")]);
+    if (paid) rows.push(["You paid", money(paid) + (!amt && mine ? " (" + utxt(units) + " × " + navTxt(mine) + ")" : "")]);
     rows.push(["When", whenLabel(when)]);
-    return confirmPlan({
+    const plan = confirmPlan({
       look: "invest", label: "New mutual fund", big: utxt(units), rows,
       note: said ? "" : "Tip: say its name too, like “bought " + (+units) + " units of " + isin + " Axis Bluechip”. You can rename it on the Investments tab.",
-      title: "Added " + name, amount: amt || value,
-      apply: () => {
-        investments().push({ id: nextId(investments()), entity: name, term: "Long Term", category: "Equity", expiry: "",
-          invested_lakh: amt ? rsToLakh(amt) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
-          owner, client_id: "", policy_number: "", due_date: "", notes: (+Number(units).toFixed(3)) + " units " + isin + " · Added in Simple mode" });
-        moveSavings(src.sv, -(amt || 0));
-        if (!n) priceSoon();
-      }
+      title: "Added " + name, amount: paid || value, money: paid ? moneyQ(t, paid, -1) : null
     });
+    plan.apply = () => {
+      investments().push({ id: nextId(investments()), entity: name, term: "Long Term", category: "Equity", expiry: "",
+        invested_lakh: paid ? rsToLakh(paid) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
+        owner, client_id: "", policy_number: "", due_date: "", notes: (+Number(units).toFixed(3)) + " units " + isin + " · Added in Simple mode" });
+      moveSavings(pickedSv(plan), -(paid || 0));
+      if (!n) priceSoon();
+    };
+    return plan;
   }
   const incomePhrase = (t) => { const w = phraseAfter(t, "from|for"); return /\b(bank|savings?|account|salary)\b/i.test(w) ? "" : w; };
 
@@ -610,14 +650,23 @@
   // Where money added to an investment comes from: your bank savings, unless it's going into savings itself
   // Does this savings account have enough for the amount? (no amount yet counts as yes)
   const covers = (sv, amt) => !(Number(amt) > 0) || lakhToRs(sv.current_value_lakh) >= Number(amt);
+  // Never a guess: only what the sentence says ("from HDFC savings"); otherwise "" and the card asks
   function defaultFrom(d, t) {
     if (!d.target || /^new:Savings/.test(d.target)) return "none";
     const tgt = d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
     if (tgt && isSavingsCategory(tgt.category)) return "none";
-    const others = savingsHoldings().filter((h) => h !== tgt);
-    const named = byScore(others, "entity", t || "")[0];
-    const sv = named || others.find((h) => covers(h, d.amount)) || others[0];
-    return sv && covers(sv, d.amount) ? svKey(sv) : "none";
+    const said = savingsSaid(t || "", "out");
+    return said === (tgt ? svKey(tgt) : "") ? "" : said;
+  }
+  // The savings account the sentence itself names for this money: "from HDFC savings", "into my bank" (with one account).
+  // "" means it didn't say, so we ask. With no savings account there's nothing to ask: "none".
+  function savingsSaid(t, dir) {
+    const list = savingsHoldings();
+    if (!list.length) return "none";
+    const named = namedSavings(t);
+    if (named) return svKey(named);
+    const re = dir === "in" ? /\b(into|in|to) (my |the |our )?(savings?|bank)( account)?\b/ : /\bfrom (my |the |our )?(savings?|bank)( account)?\b/;
+    return re.test(t) && list.length === 1 ? svKey(list[0]) : "";
   }
 
   function targetOptions(d) {
@@ -665,6 +714,7 @@
       const custom = !!(opt && CUSTOM_CATS.has(opt.label) && nm);
       const sv = d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
       const card = d.from === "card" ? "Credit Card" : d.from === "cash" ? "Cash" : d.from === "none" && via ? via : "Bank";
+      if (!d.from) need("Did this come out of your savings? Pick one above.");
       if (sv) p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
       if (sv && !covers(sv, amt)) need(notEnough(sv));
       if (d.from === "none" && via) p.rows.push(["Paid with", via]);
@@ -685,6 +735,7 @@
       const sv = d.into && d.into.startsWith("sv:") ? holdingById(d.into.slice(3)) : null;
       const custom = d.source === "Something else";
       const source = custom ? (nm || "Money received") : (d.source || "Money received");
+      if (!d.into) need("Did it go into your bank? Pick one above.");
       if (sv) p.rows.push(["Goes into", sv.entity + " (" + savingsMove(sv, amt) + ")"]);
       else if (via) p.rows.push(["Goes into", via]);
       p.title = custom && nm ? "Money came in: " + nm : source + " came in";
@@ -707,7 +758,7 @@
       if (fp && fp.units && d.type === "set") {
         need(h.entity + " is valued by units (" + utxt(fp.units) + " × the latest NAV), so its value updates by itself. To change it, say “" + h.entity + " is " + (+fp.units.toFixed(3)).toLocaleString("en-IN") + " units”.");
       }
-      if (fp && fp.units && d.type === "add" && !fnav) need("I don't have a price for " + h.entity + " yet, so I can't work out the units. Say it in units instead, like “bought 50 units of " + h.entity + "”.");
+      if (fp && fp.units && d.type === "add" && !fnav && !(d.nav > 0)) need("I don't have a price for " + h.entity + " yet, so I can't work out the units. Say it in units instead, like “bought 50 units of " + h.entity + "”.");
       if (fp && fp.units && d.type === "add" && MK().notesWithUnits(h, fp.units) === null) need("Please add this in the Investments tab: " + h.entity + " has its units in its name.");
       if (isWeighedGold(h)) {
         const g = GOLD().parseGold(h).grams;
@@ -717,8 +768,9 @@
       }
       const before = h ? lakhToRs(h.current_value_lakh) : prop ? Number(prop.current_value || 0) : 0;
       // Money into a daily-priced fund buys units at the latest NAV, so the next price update keeps it
-      const addUnits = fp && fp.units && fnav && d.type === "add" ? Math.round(amt / fnav.nav * 1000) / 1000 : 0;
-      const after = addUnits ? Math.round((fp.units + addUnits) * fnav.nav) : d.type === "add" ? before + amt : amt;
+      const buyNav = d.nav > 0 ? { nav: d.nav, date: "", mine: true } : fnav;
+      const addUnits = fp && fp.units && buyNav && d.type === "add" ? Math.round(amt / buyNav.nav * 1000) / 1000 : 0;
+      const after = addUnits ? Math.round((fp.units + addUnits) * (fnav || buyNav).nav) : d.type === "add" ? before + amt : amt;
       if (isNew || isNewProp) {
         if (name) p.rows.push(["New", name + " · " + (isNewProp ? "House & land" : (GROUP_NAMES[newCat] || newCat))]);
         if (isNew && d.owner) p.rows.push(["Account", d.owner]);
@@ -727,12 +779,17 @@
       else if (name) p.rows.push([d.type === "add" ? "Into" : "Which", name + " (" + arrow(before, after) + ")"]);
       if (addUnits) {
         p.rows.push(["Units", utxt(fp.units) + " → " + utxt(fp.units + addUnits)]);
-        p.note = "Bought at the latest NAV, " + exact(fnav.nav) + (fnav.date ? " (" + fnav.date + ")" : "") + ". If your statement shows a different number of units, say “" + h.entity + " is " + (+(fp.units + addUnits).toFixed(3)).toLocaleString("en-IN") + " units” with the right number.";
+        p.note = (buyNav.mine ? "Bought at your NAV, " + navTxt(buyNav.nav) + "." : "Bought at the latest NAV, " + navTxt(buyNav.nav) + (buyNav.date ? " (" + buyNav.date + ")" : "") + ". Bought at a different price? Add it, like “at NAV 98.5”.") +
+          " If your statement shows a different number of units, say “" + shortName(h) + " is " + (+(fp.units + addUnits).toFixed(3)).toLocaleString("en-IN") + " units”.";
       }
-      if (isNew && /^Equity$/i.test(newCat) && d.isin) p.note = "I'll get its price and work out the units at today's NAV. If your statement shows a different number, say “" + (nm || "the fund") + " is 500 units” with the right number.";
+      if (isNew && /^Equity$/i.test(newCat) && d.isin) {
+        if (d.nav > 0) p.rows.push(["Units", utxt(Math.round(amt / d.nav * 1000) / 1000) + " at NAV " + navTxt(d.nav)]);
+        p.note = d.nav > 0 ? "I'll keep it at today's price from now on." : "I'll get its price and work out the units at today's NAV. Bought at a different price? Add it, like “at NAV 98.5”.";
+      }
       else if (isNew && d.target === "new:Equity:Mutual fund" && !d.isin) p.note = "To value it daily, add its ISIN (12 characters starting INF, on your statement): say “new mutual fund " + (nm || "Axis Bluechip") + " 50,000 INF846K01DP8”.";
       if (fromOutside) p.rows.push(["Money from", via]);
       const sv = d.type === "add" && d.from && d.from.startsWith("sv:") ? holdingById(d.from.slice(3)) : null;
+      if (d.type === "add" && !d.from && (h || isNew || isNewProp)) need("Did this money come out of your savings? Pick one above.");
       if (sv) {
         p.rows.push(["Comes out of", sv.entity + " (" + savingsMove(sv, -amt) + ")"]);
         if (!covers(sv, amt)) need(notEnough(sv));
@@ -753,8 +810,8 @@
           investments().push({ id, entity: nm, term: savings ? "Short Term" : "Long Term", category: newCat,
             expiry: "", invested_lakh: savings ? "" : rsToLakh(amt), current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
             realized_profit_lakh: 0, owner: savings ? "" : (d.owner || ""), client_id: "", policy_number: "", due_date: "",
-            notes: (d.isin ? d.isin + " · " : "") + "Added in Simple mode" + (fromOutside ? " · from " + via : "") });
-          if (d.isin) unitsAfterPrice(id, amt);
+            notes: (d.isin ? (d.nav > 0 ? (+(amt / d.nav).toFixed(3)) + " units " : "") + d.isin + " · " : "") + "Added in Simple mode" + (fromOutside ? " · from " + via : "") });
+          if (d.isin && d.nav > 0) priceSoon(); else if (d.isin) unitsAfterPrice(id, amt);
         } else if (isNewProp) {
           const props = appData.real_estate || (appData.real_estate = []);
           props.push({ id: nextId(props), property: nm, address: "", owner: "", purchase_year: "", acquired_cost: "", current_value: amt,
@@ -805,18 +862,18 @@
   const moveSavings = (sv, delta) => { if (sv) sv.current_value_lakh = rsToLakh(lakhToRs(sv.current_value_lakh) + delta); };
 
   function refundPlan(t, raw, amt, when) {
-    const src = fromSavings(t, amt, +1);
     const rows = [["What", "Refund"], ["When", whenLabel(when)]];
-    if (src.label) rows.push(["Goes to", src.label]);
-    return confirmPlan({
+    const plan = confirmPlan({
       look: "in", label: "Money came back", big: money(amt), rows, title: "Refund came back", amount: amt,
-      note: "Counted as money back on your spending, not as income.",
-      apply: () => {
-        appData.transactions.push({ id: nextId(appData.transactions), date: isoDate(when), merchant: "Refund", amount: -amt,
-          category: "Reversal", subcategory: "", card: src.card, source_statement: "Simple mode", notes: raw });
-        moveSavings(src.sv, amt);
-      }
+      note: "Counted as money back on your spending, not as income.", money: moneyQ(t, amt, +1, "refund")
     });
+    plan.apply = () => {
+      const pick = plan.money.pick;
+      appData.transactions.push({ id: nextId(appData.transactions), date: isoDate(when), merchant: "Refund", amount: -amt,
+        category: "Reversal", subcategory: "", card: pick === "card" ? "Credit Card" : pick === "cash" ? "Cash" : "Bank", source_statement: "Simple mode", notes: raw });
+      moveSavings(pickedSv(plan), amt);
+    };
+    return plan;
   }
 
   function contributionPlan(h, yearly) {
@@ -936,38 +993,40 @@
     if (notes === null) return info("Please add this in the Investments tab.", h.entity + " lists its grams in more than one place, so I can't safely change the note.");
     const karat = p ? p.karat : (isBondText(h.entity) ? 24 : 22);
     const r = GOLD().rateFor(karat);
-    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
     const rows = [["Into", h.entity], ["Grams", (p ? gtxt(p.grams) : "0 g") + " → " + gtxt(total)]];
     if (r) rows.push(["Worth", money(total * r)]);
     if (amt) rows.push(["You paid", money(amt)]);
-    if (src.label) rows.push(["Paid from", src.label]);
     rows.push(["When", whenLabel(when)]);
-    return confirmPlan({
+    const plan = confirmPlan({
       look: "invest", label: "Gold added", big: "+ " + gtxt(grams), rows,
-      title: "Added " + gtxt(grams) + " to " + h.entity, amount: amt || (r ? grams * r : 0),
-      apply: () => {
-        h.notes = notes;
-        if (amt) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt); moveSavings(src.sv, -amt); }
-      }
+      title: "Added " + gtxt(grams) + " to " + h.entity, amount: amt || (r ? grams * r : 0), money: amt ? moneyQ(t, amt, -1) : null
     });
+    plan.apply = () => {
+      h.notes = notes;
+      if (amt) { h.invested_lakh = rsToLakh(lakhToRs(h.invested_lakh) + amt); moveSavings(pickedSv(plan), -amt); }
+    };
+    return plan;
   }
   function newGoldHolding(label, t, grams, amt) {
     const bond = /Bond/.test(label);
     const karat = bond || /coin/i.test(label) ? 24 : 22;
     const r = GOLD().rateFor(karat);
-    const src = amt ? fromSavings(t, amt, -1) : { label: "", sv: null };
     const value = r ? grams * r : (amt || 0);
     const rows = [["New gold", label], ["Weight", gtxt(grams) + " · " + karat + "K"], ["Worth", value ? money(value) : "Updates when there's a gold rate"]];
-    if (src.label) rows.push(["Paid from", src.label]);
-    return confirmPlan({
+    if (amt) rows.push(["You paid", money(amt)]);
+    const owner = ownerIn(t);
+    if (owner) rows.push(["Account", owner]);
+    const plan = confirmPlan({
       look: "invest", label: "New gold", big: gtxt(grams), rows, title: "Added " + gtxt(grams) + " " + label.toLowerCase(), amount: value,
-      apply: () => {
-        investments().push({ id: nextId(investments()), entity: label, term: "Long Term", category: "Gold", expiry: "",
-          invested_lakh: amt ? rsToLakh(amt) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
-          owner: "", client_id: "", policy_number: "", due_date: "", notes: (+grams.toFixed(3)) + (bond ? " units" : " g") + (bond ? "" : " " + karat + "K") });
-        moveSavings(src.sv, -(amt || 0));
-      }
+      money: amt ? moneyQ(t, amt, -1) : null
     });
+    plan.apply = () => {
+      investments().push({ id: nextId(investments()), entity: label, term: "Long Term", category: "Gold", expiry: "",
+        invested_lakh: amt ? rsToLakh(amt) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
+        owner, client_id: "", policy_number: "", due_date: "", notes: (+grams.toFixed(3)) + (bond ? " units" : " g") + (bond ? "" : " " + karat + "K") });
+      moveSavings(pickedSv(plan), -(amt || 0));
+    };
+    return plan;
   }
 
   /* ---------------- answering questions ---------------- */
@@ -1025,6 +1084,14 @@
     }
     const hs = findHoldings(t);
     const worth = (list) => list.reduce((s, h) => s + lakhToRs(h.current_value_lakh), 0);
+    const own = ownerSaid(t);
+    if (own && hs.top.length !== 1 && !hs.kind) {
+      const mine = investments().filter((h) => String(h.owner || "").trim() === own);
+      const by = {};
+      mine.forEach((h) => { const k = isSavingsCategory(h.category) ? "Savings" : (h.category || "Other"); by[k] = (by[k] || 0) + lakhToRs(h.current_value_lakh); });
+      return { kind: "answer", text: own + " has " + money(worth(mine)) + " in " + mine.length + (mine.length === 1 ? " holding." : " holdings."), sub: Object.keys(by).length > 1 ? "By kind:" : "",
+        bars: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: GROUP_NAMES[k] || k, value: v })) };
+    }
     if (hs.kind && hs.kind.label === "Mutual fund" && hs.list.length > 1) {
       const accts = Array.from(new Set(hs.list.map((h) => String(h.owner || "").trim())));
       const by = accts.map((o) => ({ label: (o || "No owner set") + " · " + hs.list.filter((h) => String(h.owner || "").trim() === o).length + " funds", value: worth(hs.list.filter((h) => String(h.owner || "").trim() === o)) }))
@@ -1041,6 +1108,241 @@
     return { kind: "answer", text: "Your money after loans is " + money(have - owe) + ".", sub: "You have " + money(have) + " and owe " + money(owe) + ".", bars: [] };
   }
 
+
+  /* ---------------- suggestions while you type or speak ---------------- */
+  const more = (question, base, placeholder, chips, why) => ({ kind: "more", question, base: base || "", placeholder: placeholder || "", chips: chips || [], why: why || "" });
+  // Ready-made starts, shown when the box is empty
+  function templates() {
+    const sv = savingsHoldings(), loans = (appData.loans || []).filter((l) => Number(l.outstanding) > 0);
+    return [
+      { label: "Add gold", text: "Bought gold ", mode: "replace", kind: "tpl" },
+      { label: "Add mutual fund", text: "Invested in ", mode: "replace", kind: "tpl" },
+      { label: "Update cash", text: sv.length === 1 ? sv[0].entity + " is " : "My savings is ", mode: "replace", kind: "tpl" },
+      { label: "Spent", text: "Spent ", mode: "replace", kind: "tpl" },
+      { label: "Money came in", text: "Got ", mode: "replace", kind: "tpl" },
+      loans.length ? { label: "Update a loan", text: loans.length === 1 ? loanName(loans[0]) + " left is " : "Loan left is ", mode: "replace", kind: "tpl" } : null,
+      { label: "Ask", text: "How much ", mode: "replace", kind: "tpl" }
+    ].filter(Boolean);
+  }
+  // First words: "a" → Added, Add gold…; "g" → Gold, Got money…; "i" → Invested, Income came…
+  const STARTERS = [
+    ["Added", "Added "], ["Add gold", "Bought gold "], ["Add mutual fund", "Invested in "], ["Ask", "How much "],
+    ["Bought gold", "Bought gold "], ["Bonus came", "Bonus came "], ["Gold", "Bought gold "], ["Gold rate", "Gold rate is "],
+    ["Got money", "Got "], ["Invested", "Invested in "], ["Income came", "Got "], ["I have", "I have "],
+    ["Mutual fund", "Invested in "], ["My savings is", "My savings is "], ["Spent", "Spent "], ["SIP", "SIP in "],
+    ["Salary came", "Salary came "], ["Savings is", "My savings is "], ["Paid", "Paid "], ["PPF", "Added to PPF "], ["Put", "Put "],
+    ["How much…", "How much "], ["Home loan left", "Home loan left is "], ["Loan left", "Loan left is "], ["New mutual fund", "New mutual fund "],
+    ["NPS", "Added to NPS "], ["FD", "Put in FD "], ["Update cash", "My savings is "], ["Refund came", "Got a refund of "]
+  ];
+  function starterHits(q) {
+    if (!q || q.length > 15 || /\d/.test(q)) return [];
+    const hits = STARTERS.filter(([label, text]) => {
+      const l = label.toLowerCase();
+      return (l.startsWith(q) || l.split(" ").some((w) => w.length >= 3 && w.startsWith(q)) || (q.length >= 3 && text.toLowerCase().startsWith(q))) && text.trim().toLowerCase() !== q;
+    }).sort((a, b) => (b[0].toLowerCase().startsWith(q) ? 1 : 0) - (a[0].toLowerCase().startsWith(q) ? 1 : 0));
+    const seen = new Set(), out = [];
+    hits.forEach(([label, text]) => { if (!seen.has(text) && out.length < 6) { seen.add(text); out.push({ label, text, mode: "replace", kind: "tpl" }); } });
+    return out;
+  }
+  const ownerSaid = (t) => owners().find((o) => nameWords(o).length && nameWords(o).every((w) => wordIn(w, t))) || "";
+  // A name's words that the sentence doesn't have yet ("HUF Parag Parikh" after "invested in huf" → "Parag Parikh")
+  const wordsNotIn = (name, t) => name.split(/\s+/).filter((w) => !wordIn(w.toLowerCase().replace(/[^a-z0-9]/g, "") || "#", t)).join(" ");
+  const rs = (n) => Math.round(n).toLocaleString("en-IN");
+  function amountChips(h, fp) {
+    const sip = h ? lakhToRs(h.annual_contribution_lakh) / 12 : 0;
+    const vals = [sip >= 100 ? Math.round(sip) : 0, 5000, 10000, 25000].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+    const out = vals.map((v) => ({ label: "₹" + rs(v) + (sip >= 100 && v === Math.round(sip) ? " (your monthly SIP)" : ""), text: rs(v), kind: "val" }));
+    if (fp) out.push({ label: "50 units", text: "50 units", kind: "val" });
+    return out;
+  }
+  function goldGramChips(t, amt, bond) {
+    const G = GOLD();
+    if (bond) return ["1 unit", "5 units", "10 units"].map((x) => ({ label: x, text: x, kind: "val" }));
+    if (amt && G && G.rateFor(22)) {
+      const g22 = +(amt / G.rateFor(22)).toFixed(2), g24 = +(amt / G.rateFor(24)).toFixed(2);
+      return [{ label: "≈ " + g22 + " g (22K)", text: g22 + " g 22k", kind: "val" }, { label: "≈ " + g24 + " g (24K)", text: g24 + " g 24k", kind: "val" }];
+    }
+    return ["5 g", "10 g", "20 g", "1 tola"].map((x) => ({ label: x, text: x, kind: "val" }));
+  }
+  function goldRateLine() {
+    const G = GOLD(), r24 = G && G.rateFor(24);
+    return r24 ? "Today's gold: 24K " + exact(r24) + "/g · 22K " + exact(G.rateFor(22)) + "/g" : "";
+  }
+  const MF_WORDS = /\b(sip|sips|mutual ?funds?|mf|units?|nav)\b/;
+  function intentOf(t) {
+    if (QUESTION.test(t)) return "ask";
+    if (/\b(gold|sgb|sovereign|jewell?ery|tola)\b/.test(t) && !/\bloans?\b/.test(t)) return "gold";
+    if (/\bloans?\b/.test(t) && !/\bemi\b/.test(t)) return "loan";
+    const mf = MF_WORDS.test(t) || ISIN_IN.test(t);
+    const named = findHoldings(t).top.filter((h) => !isSavingsCategory(h.category));
+    if ((SAVINGS_WORDS.test(t) || /\bcash\b/.test(t)) && !mf && !named.length && !SPEND.test(t)) return "savings";
+    if (mf || /\b(invest\w*|added|add|put|deposit\w*|top ?up)\b/.test(t) || (named.length && !SPEND.test(t) && !EARN.test(t))) return "invest";
+    if (SPEND.test(t)) return "spend";
+    if (EARN.test(t) || /^got\b/.test(t)) return "income";
+    return "";
+  }
+  function suggestFor(raw) {
+    const t = normalize(raw);
+    if (!t) return { hint: "Start with one of these, or type or say it your way", chips: templates() };
+    const intent = intentOf(t);
+    const out = { hint: "", chips: [] };
+    const add = (label, text, kind, mode, extra) => out.chips.push(Object.assign({ label, text, kind: kind || "val", mode: mode || "append" }, extra || {}));
+    const amt = moneyIn(t), us = t.match(UNITS_SAID);
+    if (intent === "ask") {
+      const qs = ["How much gold do I have?", "What is the gold rate?", "How much are my mutual funds worth?"]
+        .concat(owners().map((o) => "How much is " + o + " worth?"), ["How much did I spend this month?", "How much do I owe?", "How much is in my savings?"]);
+      qs.filter((q) => { const l = q.toLowerCase(); return l.startsWith(t) || t.split(" ").every((w) => l.includes(w)); })
+        .slice(0, 7).forEach((q) => add(q, q, "ask", "send"));
+      return out;
+    }
+    if (intent === "gold") {
+      const G = GOLD(), bond = /\b(sgb|sovereign|bonds?)\b/.test(t);
+      out.hint = goldRateLine();
+      if (/\b(rate|price)\b/.test(t)) return out;
+      const w = G ? G.gramsIn(t, bond) : { grams: 0 };
+      const adding = /\b(bought|buy|added|add|got|purchased|gifted|received)\b/.test(t);
+      if (!w.grams) {
+        out.chips = goldGramChips(t, amt, bond).map((c) => Object.assign({ mode: "append" }, c));
+        if (!amt) out.hint = (out.hint ? out.hint + " · " : "") + "How many grams? Add what you paid too";
+        else out.hint = "Gold is counted in grams: how many grams did " + money(amt) + " buy?";
+      } else {
+        if (!bond && !/\b(14|18|22|24)\s*(k|kt|karat|carat|ct)\b/.test(t)) { add("22K", "22k"); add("24K", "24k"); }
+        if (!/\b(coins?|jewell?ery|ornaments?|necklace|chains?|bangles?|rings?|earrings?|sgb|sovereign|bonds?|bars?|biscuits?)\b/.test(t)) { add("coin", "coin"); add("jewellery", "jewellery"); }
+        if (!amt && adding && G) {
+          const k = /\b24\s*k/.test(t) || /\b(coins?|bars?|biscuits?)\b/.test(t) ? 24 : 22, r = G.rateFor(k);
+          if (r) add("for ₹" + rs(w.grams * r) + " (today's price)", "for " + rs(w.grams * r));
+        }
+      }
+      return out;
+    }
+    if (intent === "invest") {
+      const hs = findHoldings(t), one = hs.top.length === 1 ? hs.top[0] : null;
+      const mfCtx = MF_WORDS.test(t) || ISIN_IN.test(t);
+      if (/\bnew\b/.test(t) && mfCtx) {
+        out.hint = "Its ISIN (12 characters starting INF, on your statement) lets Vault price it daily";
+        if (owners().length > 1 && !ownerSaid(t)) owners().forEach((o) => add(o, o, "acct"));
+        if (!amt && !us) amountChips(null, null).forEach((c) => out.chips.push(Object.assign({ mode: "append" }, c)));
+        if (!ISIN_IN.test(t)) add("ISIN (INF…)", "INF", "val", "append", { noSpace: true });
+        return out;
+      }
+      if (one && !isSavingsCategory(one.category)) {
+        const fp = MK() ? MK().parseFund(one) : null, n = fp && MK().navFor(fp.isin);
+        out.hint = shortName(one) + ": " + (fp && fp.units ? utxt(fp.units) + (n ? " · NAV " + navTxt(n.nav) + (n.date ? " on " + n.date : "") : "") : money(lakhToRs(one.current_value_lakh)));
+        if (!amt && !us) amountChips(one, fp).forEach((c) => out.chips.push(Object.assign({ mode: "append" }, c)));
+        else if (fp && !navIn(t)) {
+          if (n) add("at NAV " + navTxt(n.nav) + " (latest)", "at nav " + n.nav);
+          add("at my NAV…", "at nav", "val", "append");
+        }
+        if ((amt || us) && !/\b(yesterday|day before)\b/.test(t)) add("yesterday", "yesterday");
+        return out;
+      }
+      // Which one? Accounts first when there are many, then the holdings
+      const own = ownerSaid(t), accts = owners();
+      const pool = investments().filter((h) => !isSavingsCategory(h.category));
+      let cands = hs.top.length ? hs.top : pool.filter((h) => !mfCtx || isPricedFund(h) || /^equity$/i.test(String(h.category || "").trim()));
+      if (own) { const mine = cands.filter((h) => String(h.owner || "").trim() === own); if (mine.length) cands = mine; }
+      if (!own && accts.length > 1 && cands.length > 6) {
+        out.hint = "Whose account?";
+        accts.forEach((o) => add(o + " · " + cands.filter((h) => String(h.owner || "").trim() === o).length, o, "acct"));
+      } else {
+        out.hint = hs.top.length > 1 ? "Which one?" : own ? own + "'s holdings" : "";
+        cands.slice(0, 12).forEach((h) => { const rest = wordsNotIn(shortName(h), t); if (rest) add(shortName(h), rest, "hold"); });
+      }
+      if (!hs.top.length && !own && !mfCtx) ["mutual fund", "gold", "PPF", "NPS", "FD"].forEach((k) => add(k, k.toLowerCase(), "hold"));
+      if (mfCtx || !hs.top.length) add("+ New fund", "new mutual fund", "tpl");
+      return out;
+    }
+    if (intent === "spend") {
+      if (!SPEND_CATS.some(([re]) => re.test(t)) && !phraseAfter(t, "on|for")) ["vegetables", "groceries", "petrol", "eating out", "medicine", "electricity bill", "shopping"].forEach((c) => add(c, "on " + c));
+      else if (amt && !/\b(card|cash|upi)\b/.test(t)) { add("by card", "by card"); add("cash", "in cash"); }
+      if (!amt) out.hint = "How much? Like “Spent 500 on petrol”";
+      return out;
+    }
+    if (intent === "income") {
+      if (!/\b(salary|bonus|interest|dividend|rent|refund|gift)\b/.test(t)) ["salary", "bonus", "interest", "dividend", "rent", "a refund of"].forEach((c) => add(c, c));
+      if (!amt) out.hint = "How much? Like “Got salary 1 lakh”";
+      return out;
+    }
+    if (intent === "savings") {
+      const sv = savingsHoldings();
+      out.hint = sv.map((h) => h.entity + " " + money(lakhToRs(h.current_value_lakh))).join(" · ");
+      if (sv.length > 1 && !namedSavings(t)) sv.forEach((h) => add(h.entity, h.entity + " is ", "hold", "replace"));
+      return out;
+    }
+    if (intent === "loan") {
+      const loans = (appData.loans || []).filter((l) => Number(l.outstanding) > 0);
+      out.hint = loans.map((l) => loanName(l) + " " + money(Number(l.outstanding))).join(" · ");
+      if (loans.length > 1 && !loans.some((l) => nameHit(loanName(l), t))) loans.forEach((l) => add(loanName(l), loanName(l) + " left is ", "hold", "replace"));
+      return out;
+    }
+    out.chips = starterHits(t);
+    return out;
+  }
+  function renderSuggest() {
+    const box = root.querySelector("#s-suggest");
+    if (!box) return;
+    const inp = root.querySelector("#s-input");
+    let sg;
+    try { sg = suggestFor(inp ? inp.value : ""); } catch (e) { console.warn(e); sg = { hint: "", chips: [] }; }
+    S.sugg = sg.chips;
+    box.innerHTML = (sg.hint ? `<div class="s-sg-hint">${esc(sg.hint)}</div>` : "") +
+      (sg.chips.length ? `<div class="s-chips">${sg.chips.map((c, i) => `<button type="button" class="s-chip s-chip-${c.kind || "val"}" data-act="sg" data-i="${i}">${esc(c.label)}</button>`).join("")}</div>` : "");
+  }
+  const joinWords = (a, b) => (String(a || "").replace(/\s+$/, "") + " " + b).replace(/^\s+/, "");
+  function useSuggestion(c) {
+    const inp = root.querySelector("#s-input");
+    if (!c || !inp) return;
+    if (c.mode === "send") { inp.value = ""; handle(c.text); onComposeInput(); return; }
+    let v = c.mode === "replace" ? c.text : joinWords(inp.value, c.text.trim());
+    if (!c.noSpace && !/\s$/.test(v)) v += " ";
+    inp.value = v;
+    inp.focus();
+    inp.setSelectionRange(v.length, v.length);
+    onComposeInput();
+  }
+  function onComposeInput() {
+    renderSuggest();
+    clearTimeout(S.previewTimer);
+    S.previewTimer = setTimeout(renderPreview, 120);
+  }
+  // What saving would do, in one line, before you press send
+  function previewOf(text) {
+    let p;
+    try { p = understand(text); } catch (e) { return ""; }
+    if (p.kind === "confirm") {
+      const b = p.blocked || "", noAmt = /amount/i.test(b);
+      const units = (p.rows.find((r) => r[0] === "Units") || [])[1];
+      const d = p.draft;
+      const asks = (d && ((d.type === "spend" && !d.from) || (d.type === "add" && !d.from && !/savings/i.test(String(d.target))) )) || (p.money && p.money.amount && !p.money.pick);
+      const asksIn = (d && d.type === "income" && !d.into) || (p.money && p.money.amount && !p.money.pick && p.money.sign > 0);
+      let line = noAmt ? (p.label + ": how much? Add an amount") : (p.title || p.label);
+      if (units && !noAmt) line += " · " + units;
+      if (b && !noAmt && !/savings|bank/i.test(b)) line += " (" + b.replace(/\.$/, "") + ")";
+      else if (!noAmt && asksIn) line += " · I'll ask if it went into your bank";
+      else if (!noAmt && asks) line += " · I'll ask if it came from savings";
+      return line;
+    }
+    if (p.kind === "ask" || p.kind === "more") return "I'll ask: " + p.question;
+    if (p.kind === "answer") return p.text;
+    return p.title || "";
+  }
+  function renderPreview() {
+    const el = root.querySelector("#s-preview"), inp = root.querySelector("#s-input");
+    if (!el) return;
+    const v = inp ? inp.value.trim() : "";
+    const line = v.length > 2 ? previewOf(v) : "";
+    if (!line) { el.hidden = true; el.innerHTML = ""; return; }
+    el.innerHTML = `<span aria-hidden="true">→</span> ${esc(line)}`;
+    el.hidden = false;
+  }
+  function submitMore() {
+    const p = S.plan, inp = root.querySelector("#s-more-input");
+    if (!p || p.kind !== "more" || !inp) return;
+    const v = inp.value.trim();
+    if (!v) { inp.focus(); return; }
+    handle(p.base ? p.base + " " + v : v);
+  }
+
   /* ---------------- saving + undo ---------------- */
   function snapshot() {
     const o = {};
@@ -1051,6 +1353,7 @@
     UNDO_KEYS.forEach((k) => { appData[k] = JSON.parse(snap[k]); });
   }
   function commit(plan) {
+    if (blockedOf(plan)) return;
     const snap = snapshot();
     try {
       plan.apply();
@@ -1069,6 +1372,7 @@
     S.plan = null;
     renderSheet();
     renderMain();
+    renderSuggest();
     showToast("Saved: " + plan.title, true);
   }
   function undo() {
@@ -1110,7 +1414,7 @@
       S.listening = false; S.rec = null;
       renderListening();
       if (S.cancelled) return;
-      if (S.transcript.trim()) handle(S.transcript);
+      if (S.transcript.trim()) { const base = S.moreBase || ""; S.moreBase = ""; handle(base ? base + " " + S.transcript : S.transcript); }
       else if (S.voiceError) showPlan(info("Voice didn't work.", VOICE_ERRORS[S.voiceError] || "Something went wrong (" + S.voiceError + "). You can type instead."));
     };
     renderListening();
@@ -1144,8 +1448,7 @@
         <main class="s-main" id="s-main"></main>
         <section class="s-talk" aria-label="Tell me what happened">
           <h2 class="s-talk-title">Tell me what happened</h2>
-          <div class="s-try">Tap one to try, or say your own</div>
-          <div class="s-chips">${CHIPS.map((c) => `<button type="button" class="s-chip" data-act="chip" data-text="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+          <div class="s-suggest" id="s-suggest" role="group" aria-label="Suggestions"></div>
           <form class="s-inputrow" id="s-form" autocomplete="off">
             <div class="s-inputbox">
               <label class="s-hidden" for="s-input">Tell me what happened</label>
@@ -1154,6 +1457,7 @@
             </div>
             <button type="button" class="s-mic" data-act="mic" aria-label="Speak">${MIC_SVG}</button>
           </form>
+          <div class="s-preview" id="s-preview" aria-live="polite" hidden></div>
         </section>
         <div class="s-toast" id="s-toast" role="status" aria-live="polite" hidden></div>
         <div class="s-listen" id="s-listen" hidden></div>
@@ -1165,7 +1469,9 @@
       const v = inp.value;
       inp.value = "";
       handle(v);
+      onComposeInput();
     });
+    renderSuggest();
   }
 
   function renderMain() {
@@ -1314,17 +1620,18 @@
     if (d.type === "spend") {
       f.push(fieldHtml("What for", "cat", selectHtml("cat", SPEND_OPTS.map((o) => ({ v: o.label, label: o.label })), d.cat, "Pick one"), g.cat));
       nameBox();
-      f.push(fieldHtml("Paid from", "from", selectHtml("from", fromOptions(d), d.from)));
+      f.push(moneyChoiceHtml(d, "from", "Did this come out of your savings?"));
       viaBox("Paid with (optional)", d.from, "e.g. UPI wallet, Paytm");
     } else if (d.type === "income") {
       f.push(fieldHtml("What", "source", selectHtml("source", INCOME_SOURCES.map((x) => ({ v: x, label: x })), d.source), g.source));
       nameBox();
-      f.push(fieldHtml("Goes into", "into", selectHtml("into", fromOptions(d), d.into)));
+      f.push(moneyChoiceHtml(d, "into", "Did it go into your bank?"));
       viaBox("Where did it go? (optional)", d.into, "e.g. Wallet, Papa's account");
     } else if (d.type === "add") {
       f.push(fieldHtml("Into", "target", selectHtml("target", targetOptions(d), d.target, "Pick one"), g.target));
       nameBox();
-      f.push(fieldHtml("Money from", "from", selectHtml("from", fromOptions(d), d.from)));
+      const tg = d.target && d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
+      if (!(/^new:Savings/.test(d.target || "") || (tg && isSavingsCategory(tg.category)))) f.push(moneyChoiceHtml(d, "from", "Did this money come out of your savings?"));
       viaBox("Where from? (optional)", d.from, "e.g. Salary, FD maturity, Gift");
     } else if (d.type === "set") {
       f.push(fieldHtml("Which one", "target", selectHtml("target", targetOptions(d), d.target, "Pick one"), g.target));
@@ -1339,9 +1646,59 @@
     return `<div class="s-form">${f.join("")}</div>`;
   }
   function summaryHtml(p) {
-    return `<div class="s-rows">${p.rows.map(([k, v]) => `<div class="s-kv"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
+    const rows = p.rows.concat(moneyRows(p)), blocked = blockedOf(p);
+    return `<div class="s-rows">${rows.map(([k, v]) => `<div class="s-kv"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
         ${p.note ? `<div class="s-note">${esc(p.note)}</div>` : ""}
-        ${p.blocked ? `<div class="s-blocked" role="status">${esc(p.blocked)}</div>` : ""}`;
+        ${blocked ? `<div class="s-blocked" role="status">${esc(blocked)}</div>` : ""}`;
+  }
+  // Buttons for "did this come out of your savings?" (a dropdown if you have many accounts)
+  function choiceHtml(field, question, list, value, act) {
+    return `<div class="s-f s-choice-f${value ? "" : " s-need"}" role="group" aria-label="${esc(question)}"><div class="s-flabel">${esc(question)}</div>
+      <div class="s-choices">${list.map((o) => `<button type="button" class="s-choice${o.v === value ? " on" : ""}" data-act="${act || "choose"}" data-field="${field}" data-v="${esc(o.v)}" aria-pressed="${o.v === value ? "true" : "false"}"><span>${esc(o.label)}</span>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")}</div></div>`;
+  }
+  function moneyOptions(kind, sign, excludeId) {
+    const out = savingsHoldings().filter((h) => String(h.id) !== String(excludeId))
+      .map((h) => ({ v: svKey(h), label: (sign < 0 ? "From " : "Into ") + h.entity, sub: money(lakhToRs(h.current_value_lakh)) + " now" }));
+    if (kind === "spend" || kind === "refund") out.push({ v: "card", label: kind === "refund" ? "Back to credit card" : "Credit card" }, { v: "cash", label: "Cash" });
+    out.push({ v: "none", label: "Leave savings as is", sub: kind === "spend" || kind === "buy" ? "paid some other way" : kind === "income" || kind === "refund" ? "it went somewhere else" : "salary, gift, FD…" });
+    return out;
+  }
+  function moneyChoiceHtml(d, field, question) {
+    if (!savingsHoldings().length) return "";   // no bank balance to change, so nothing to ask
+    const tgtId = d.target && d.target.startsWith("inv:") ? d.target.slice(4) : null;
+    const list = moneyOptions(d.type, field === "into" ? 1 : -1, tgtId);
+    if (list.filter((o) => o.v.startsWith("sv:")).length > 4) {
+      return `<div class="s-f s-choice-f${d[field] ? "" : " s-need"}"><label class="s-flabel" for="s-f-${field}">${esc(question)}</label>` +
+        selectHtml(field, list.map((o) => ({ v: o.v, label: o.label + (o.sub ? " (" + o.sub + ")" : "") })), d[field], "Pick one") + "</div>";
+    }
+    return choiceHtml(field, question, list, d[field]);
+  }
+  // Cards that aren't drafts (gold by weight, fund units, refunds) ask the same question
+  const pickedSv = (p) => (p && p.money && String(p.money.pick || "").startsWith("sv:") ? holdingById(p.money.pick.slice(3)) : null);
+  function moneyQ(t, amt, sign, kind) {
+    const pick = kind === "refund" && /\b(credit card|card)\b/.test(t) ? "card" : kind === "refund" && /\bcash\b/.test(t) ? "cash" : savingsSaid(t, sign > 0 ? "in" : "out");
+    return { sign, amount: amt, kind: kind || "buy", pick };
+  }
+  function moneyQHtml(p) {
+    const m = p.money;
+    return choiceHtml("money", m.sign < 0 ? "Did this come out of your savings?" : "Did it go into your bank?", moneyOptions(m.kind, m.sign), m.pick, "money");
+  }
+  function moneyRows(p) {
+    const sv = pickedSv(p);
+    if (!sv || !p.money.amount) return [];
+    const b = lakhToRs(sv.current_value_lakh);
+    return [[p.money.sign < 0 ? "Comes out of" : "Goes into", sv.entity + " (" + arrow(b, b + p.money.sign * p.money.amount) + ")"]];
+  }
+  // Why Save is off, if it is: the card's own reason, or the savings question not answered yet
+  function blockedOf(p) {
+    if (!p || p.kind !== "confirm") return "";
+    if (p.blocked) return p.blocked;
+    if (p.money && p.money.amount) {
+      if (!p.money.pick) return p.money.sign < 0 ? "Did this come out of your savings? Pick one above." : "Did it go into your bank? Pick one above.";
+      const sv = pickedSv(p);
+      if (sv && p.money.sign < 0 && !covers(sv, p.money.amount)) return sv.entity + " has only " + money(lakhToRs(sv.current_value_lakh)) + ". Pick another, or update that balance first.";
+    }
+    return "";
   }
   // Amount typed: refresh the numbers in place, so the box keeps focus and the next tap on Save works
   function refreshSummary() {
@@ -1351,7 +1708,7 @@
     const big = wrap.querySelector(".s-big"), sum = wrap.querySelector(".s-sum"), btn = wrap.querySelector('[data-act="save"]');
     if (big) { big.className = "s-big c-" + lk.cls; big.textContent = lk.pre + p.big; }
     if (sum) sum.innerHTML = summaryHtml(p);
-    if (btn) btn.disabled = !!p.blocked;
+    if (btn) btn.disabled = !!blockedOf(p);
   }
   let sheetBusy = false;
   function renderSheet(focusField) {
@@ -1372,10 +1729,22 @@
         <div class="s-check-head"><div class="s-badge ${lk.cls}" aria-hidden="true">${lk.sign}</div>
           <div class="s-typepick"><label id="s-sheet-title" for="s-f-type">What is it?</label>${selectHtml("type", typeOpts, p.draft ? p.draft.type : "special")}</div></div>
         <div class="s-big c-${lk.cls}">${esc(lk.pre + p.big)}</div>
-        ${p.draft ? draftFormHtml(p) : ""}
+        ${p.draft ? draftFormHtml(p) : ""}${p.money && p.money.amount ? moneyQHtml(p) : ""}
         <div class="s-sum">${summaryHtml(p)}</div>
-        <button type="button" class="s-btn s-btn-main" data-act="save"${p.blocked ? " disabled" : ""}>Yes, save it</button>
+        <button type="button" class="s-btn s-btn-main" data-act="save"${blockedOf(p) ? " disabled" : ""}>Yes, save it</button>
         <button type="button" class="s-btn s-btn-ghost" data-act="change">No, let me change it</button>`;
+    } else if (p.kind === "more") {
+      body = `
+        <h2 id="s-sheet-title" class="s-q">${esc(p.question)}</h2>
+        ${p.why ? `<div class="s-muted s-sub">${esc(p.why)}</div>` : ""}
+        <form class="s-more" id="s-more-form" autocomplete="off">
+          <div class="s-inputbox"><label class="s-hidden" for="s-more-input">${esc(p.question)}</label>
+            <input id="s-more-input" type="text" enterkeyhint="send" placeholder="${esc(p.placeholder || "")}">
+            <button type="button" class="s-send" data-act="more-mic" aria-label="Speak your answer">${MIC_SVG}</button></div>
+        </form>
+        ${p.chips.length ? `<div class="s-chips s-wrap">${p.chips.map((c, i) => `<button type="button" class="s-chip" data-act="more-chip" data-i="${i}">${esc(c.label)}</button>`).join("")}</div>` : ""}
+        <button type="button" class="s-btn s-btn-main" data-act="more-go">Continue</button>
+        <button type="button" class="s-btn s-btn-text" data-act="close">Cancel</button>`;
     } else if (p.kind === "ask") {
       body = `
         <h2 id="s-sheet-title" class="s-q">${esc(p.question)}</h2>
@@ -1398,7 +1767,7 @@
       ${p.heard ? `<div class="s-heard">You said: “${esc(p.heard)}”</div>` : ""}${body}</div>`;
     wrap.hidden = false;
     const focusEl = focusField ? wrap.querySelector(`[data-field="${focusField}"]`) : null;
-    const first = focusEl || wrap.querySelector("select, button");
+    const first = focusEl || (p.kind === "more" ? wrap.querySelector("#s-more-input") : null) || wrap.querySelector("select, button");
     if (first) first.focus({ preventScroll: true });
   }
   // A dropdown or the amount changed: rebuild the card from the updated draft
@@ -1410,6 +1779,9 @@
       // handled as you type (onTextInput); a change on blur only matters if it differs
       if (!S.plan.draft || textValue(f, v) === draftText(S.plan.draft, f)) return;
     }
+    updateDraft(f, v);
+  }
+  function updateDraft(f, v) {
     const ctx = S.plan.ctx || { t: normalize(S.plan.heard || ""), raw: S.plan.heard || "", amt: S.plan.amount || 0, when: 0 };
     let d;
     if (f === "type") {
@@ -1420,8 +1792,12 @@
       d = Object.assign({}, S.plan.draft, { guessed: Object.assign({}, S.plan.draft.guessed) });
       if (TEXT_FIELDS.has(f)) { d[f] = textValue(f, v); if (f === "name") { d.nameTouched = true; d.guessed.name = false; } }
       else if (f === "when") d.when = Number(v) || 0;
-      else { d[f] = v; d.guessed[f] = false; }
-      if (f === "target" && d.type === "add") d.from = defaultFrom(d, ctx.t);
+      else { d[f] = v; d.guessed[f] = false; if (f === "from" || f === "into") d.fromAnswered = true; }
+      if (f === "target" && d.type === "add") {
+        const tg = d.target.startsWith("inv:") ? holdingById(d.target.slice(4)) : null;
+        if (/^new:Savings/.test(d.target) || (tg && isSavingsCategory(tg.category))) d.from = "none";
+        else if (!d.fromAnswered || (tg && d.from === svKey(tg))) d.from = defaultFrom(d, ctx.t);   // keep your answer unless it can't apply
+      }
       // a new pick gets a fresh suggested name, unless you've typed one
       if ((f === "target" || f === "cat" || f === "source") && !d.nameTouched) { d.name = defaultNameFor(d, ctx.t); d.guessed.name = false; }
     }
@@ -1461,7 +1837,8 @@
       <div class="s-listen-inner" role="dialog" aria-modal="true" aria-label="Listening">
         <h2>I'm listening…</h2>
         <div class="s-mic-big"><div class="s-ring"></div><div class="s-mic-core">${MIC_SVG}</div></div>
-        <div class="s-transcript" aria-live="polite">${esc(S.transcript ? "“" + S.transcript + "”" : "Say what happened, like “spent 500 on petrol”")}</div>
+        <div class="s-transcript" aria-live="polite">${esc(S.transcript ? "“" + S.transcript + "”" : S.moreBase ? "Say your answer, like “10 grams”" : "Say what happened, like “spent 500 on petrol”")}</div>
+        ${S.transcript && S.transcript.trim().length > 2 ? `<div class="s-preview"><span aria-hidden="true">→</span> ${esc(previewOf((S.moreBase ? S.moreBase + " " : "") + S.transcript))}</div>` : ""}
         <button type="button" class="s-btn s-btn-main" data-act="stop">I'm done</button>
         <button type="button" class="s-btn s-btn-ghost" data-act="cancel-voice">Cancel</button>
         <div class="s-muted">Your browser turns your voice into text.</div>
@@ -1472,6 +1849,8 @@
     const el = root.querySelector("#s-toast");
     clearTimeout(S.toastTimer);
     el.innerHTML = `<span>${esc(text)}</span>${withUndo ? '<button type="button" data-act="undo">Undo</button>' : ""}`;
+    const talk = root.querySelector(".s-talk");
+    el.style.bottom = talk && window.matchMedia && !window.matchMedia("(min-width: 960px)").matches ? (talk.offsetHeight + 10) + "px" : "";
     el.hidden = false;
     S.toastTimer = setTimeout(() => { el.hidden = true; }, withUndo ? 9000 : 2500);
   }
@@ -1490,10 +1869,21 @@
     if (!b || !root.contains(b)) return;
     const act = b.dataset.act;
     if (act === "chip") handle(b.dataset.text);
-    else if (act === "mic") startVoice();
+    else if (act === "sg") useSuggestion(S.sugg && S.sugg[Number(b.dataset.i)]);
+    else if (act === "mic") { S.moreBase = ""; startVoice(); }
+    else if (act === "more-mic" && S.plan && S.plan.kind === "more") { S.moreBase = S.plan.base || ""; startVoice(); }
+    else if (act === "more-go") submitMore();
+    else if (act === "more-chip" && S.plan && S.plan.kind === "more") {
+      const c = S.plan.chips[Number(b.dataset.i)], inp = root.querySelector("#s-more-input");
+      if (!c || !inp) return;
+      if (c.send) { inp.value = c.text; submitMore(); return; }
+      inp.value = joinWords(inp.value, c.text); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
     else if (act === "stop") stopVoice(false);
     else if (act === "cancel-voice") stopVoice(true);
-    else if (act === "save" && S.plan && S.plan.kind === "confirm" && !S.plan.blocked) commit(S.plan);
+    else if (act === "save" && S.plan && S.plan.kind === "confirm" && !blockedOf(S.plan)) commit(S.plan);
+    else if (act === "choose" && S.plan && S.plan.draft) updateDraft(b.dataset.field, b.dataset.v);
+    else if (act === "money" && S.plan && S.plan.money) { S.plan.money.pick = b.dataset.v; renderSheet(); }
     else if (act === "change") {
       const heard = S.plan ? S.plan.heard : "";
       S.plan = null; renderSheet();
@@ -1522,7 +1912,7 @@
   function onKey(e) {
     if (e.key === "Enter" && e.target.matches && e.target.matches("#s-sheet input[data-field]")) {
       e.preventDefault();
-      if (S.plan && S.plan.kind === "confirm" && !S.plan.blocked) commit(S.plan);
+      if (S.plan && S.plan.kind === "confirm" && !blockedOf(S.plan)) commit(S.plan);
       return;
     }
     if (e.key !== "Escape") return;
@@ -1559,6 +1949,10 @@
     root.addEventListener("keydown", onKey);
     root.addEventListener("change", onFieldChange);
     root.addEventListener("input", onTextInput);
+    root.addEventListener("input", (e) => { if (e.target && e.target.id === "s-input") onComposeInput(); });
+    root.addEventListener("submit", (e) => { if (e.target && e.target.id === "s-more-form") { e.preventDefault(); submitMore(); } });
+    // tapping a suggestion keeps the keyboard up
+    root.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest('[data-act="sg"], [data-act="more-chip"]')) e.preventDefault(); });
     ["btn-simple-mode", "btn-simple-mode-mobile"].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.addEventListener("click", () => enterSimple(false));

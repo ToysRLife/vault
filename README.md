@@ -188,6 +188,20 @@ Like gold (`js/markets.js`):
 - **Mutual funds**: a holding whose notes have the fund's **ISIN** and **units** ("125.5 units INF879O01027") is valued at units × the latest NAV from [mf.captnemo.in](https://mf.captnemo.in) (public, CORS-enabled, AMFI data). Refreshed when older than 6 hours, or with **↻ Refresh prices**.
 - The **Dashboard** shows the **Gold**, **Silver** and **Mutual funds** cards side by side in one row, with the key numbers only (the holdings themselves stay on the Investments tab). The Mutual funds card also shows worth today, invested and gain, plus **one tile per account** from each fund's **Owner** (for example Self or HUF), with that account's value, invested and gain %. Gain counts only funds with an *Invested* amount. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
 
+## Simple Mode: Suggestions and Your Savings
+- **Your savings never change by themselves.** When something could change a bank balance (spending, money in, investing, buying gold or fund units, a refund), the check card asks: "Did this come out of your savings?" (or "Did it go into your bank?") with a button for each savings account and **Leave savings as is**. *Yes, save it* stays off until you answer. It's answered for you only when your sentence says it: "by card", "cash", "from HDFC savings", "into my bank". Nothing else is added on the side.
+- **Quick starts** when the box is empty: Add gold, Add mutual fund, Update cash, Spent, Money came in, Update a loan, Ask.
+- **Suggestions as you type**: the first letters offer how to start ("a" → Added, Add gold, Add mutual fund, Ask; "g" → Gold; "i" → Invested). Then:
+  - investing: your accounts first (Self · HUF) when you have many holdings, then that account's funds;
+  - a fund: its units and latest NAV, amounts (including your monthly SIP), "50 units", then "at NAV ₹… (latest)" or "at my NAV…" for the price you paid;
+  - gold: today's rate, grams, 22K/24K, coin or jewellery, and the price at today's rate;
+  - a new fund: your accounts, amounts and its ISIN;
+  - spending: common categories, then card or cash; money in: salary, bonus, interest…
+  Tapping one adds it to your sentence, so you can keep typing or talking.
+- **A preview line** under the box (and while you speak) says what saving would do, e.g. "Added ₹5,000 to HUF Parag Parikh · 2,200 units → 2,250 units · I'll ask if it came from savings".
+- **Follow-up questions** instead of "didn't catch that": "bought gold" asks how many grams; "bought gold for 50,000" asks how many grams that bought (with ≈ grams at today's rate); "SIP in HUF Parag Parikh" asks how much (an amount or units). Type, tap or speak the answer and it joins your sentence.
+- **Your NAV**: "invested 25,000 in HDFC Mid Cap at NAV 98" buys units at your price; "bought 50 units … at NAV 99.5" works out what you paid.
+
 ## Mutual Funds in Simple Mode
 Simple mode understands part of a fund's name and its **Owner**, and asks when a sentence fits more than one fund (the account first when there are many):
 - **Money in**: "SIP 5,000 in HUF Parag Parikh", "invested 25,000 in HDFC Mid Cap". For a fund priced daily, the money buys units at the latest NAV and the units in its notes go up, so the next price update keeps it.
