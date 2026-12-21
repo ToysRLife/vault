@@ -182,6 +182,14 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Road to FI (Dashboard)
+Under the FI numbers, the **Road to FI** chart shows, year by year (values at the end of each year):
+- **Money you can use** (green line), from your plan as entered;
+- **Needed to stop that year** (red dashed line): what you'd need at the end of that year to stop working then and never run short, the same test as *FI Number Then*. It's drawn for your working years only;
+- **What you put in** (stacked bars, right-hand scale): each investment category's yearly contribution, including year-by-year changes and step-ups.
+
+Where the lines meet is your FI year, marked on the chart. Above it: when you're free to stop, what you'd have against what you'd need then, and how much you'll put in. The legend gives each category's total. It's worked out by the same engine as the FI card, and only again when your plan changes.
+
 ## Silver and Mutual Funds at Today's Price
 Like gold (`js/markets.js`):
 - **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.
