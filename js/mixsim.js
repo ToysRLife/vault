@@ -189,6 +189,7 @@
     if (!base.segs.length || !(base.B > 0)) { toast("Add a monthly amount and at least one category first."); return; }
     const token = ++M.runToken, alive = () => token === M.runToken;
     M.running = true; M.results = null;
+    const baseDet = evalMix(base);
     const step = chooseStep(base.segs), grid = splits(base.segs, step);
     progress(0, grid.length, "Trying " + grid.length.toLocaleString("en-IN") + " splits");
     const tried = [];
@@ -257,8 +258,32 @@
         shift = { base: baseS, stableBase: best.stableSafe, best: top && top.success >= baseS + 2 ? top : null, tries };
       }
     }
+    // Your split and the picks side by side, all judged at the best split's year
+    const Y = bestStopYear;
+    const you = { mix: base, det: baseDet, risk: risk(base) };
+    const lastY = lastYear();
+    const lo = Math.max(base.from, Math.min(baseDet.stop != null ? baseDet.stop : Y, best.det.stop, Y) - 1);
+    const years = [];
+    for (let yy = lo; yy <= Math.min(lastY, Math.max(Y + 1, lo + 2)) && years.length < 6; yy++) years.push(yy);
+    const chance = { you: {}, best: {} };
+    for (let i = 0; i < years.length; i++) {
+      progress(i, years.length, "Comparing with your split, year by year");
+      const a = await mcSuccess(base, years[i], 300, alive), c = years[i] === Y ? best.success : await mcSuccess(best.mix, years[i], 300, alive);
+      if (a == null || c == null) return;
+      chance.you[years[i]] = a; chance.best[years[i]] = c;
+    }
+    if (chance.you[Y] == null) { chance.you[Y] = await mcSuccess(base, Y, 300, alive); if (chance.you[Y] == null) return; }
+    you.successAtY = chance.you[Y];
+    best.successAtY = best.success;
+    for (const x of [fastest !== best ? fastest : null, steadyPick]) {
+      if (!x) continue;
+      x.successAtY = await mcSuccess(x.mix, Y, 300, alive);
+      if (x.successAtY == null) return;
+    }
+    [you, best, fastest, steadyPick].forEach((x) => { if (x) { const a = withMix(x.mix, () => atStop(Y)); x.haveAtY = a.have; x.stableAtY = a.stableYears; x.shortAtY = a.short; } });
+    you.safeStop = years.find((yy) => chance.you[yy] >= TARGET);
     M.running = false;
-    M.results = { reached, best, fastest: fastest !== best ? fastest : null, steady: steadyPick, shift, tried: reach, step };
+    M.results = { reached, best, fastest: fastest !== best ? fastest : null, steady: steadyPick, shift, tried: reach, step, you, Y, years, chance };
     progress(null);
     renderResults();
   }
@@ -450,44 +475,68 @@
       <div class="summary"><span class="label">Stable money when you stop</span><span class="value">${stable != null ? (+stable.toFixed(1)) + " yrs" : "—"}</span><span class="meta">${stable != null ? (stable >= STABLE_YEARS ? "of expenses ✓" : `of expenses (aim for ${STABLE_YEARS})`) : ""}</span></div>
       <div class="summary"><span class="label">New money</span><span class="value">${pct(shareOf(mix, (t) => t.guaranteed))} guaranteed</span><span class="meta">${pct(shareOf(mix, (t) => t.locked))} locked till 60 · swing ${(+risk(mix).toFixed(1))}%</span></div>`;
   }
+  const kINR = (v) => { const n = Math.round(Number(v) || 0); return n >= 1e5 ? "₹" + (+(n / 1e5).toFixed(2)) + "L" : n >= 1000 ? "₹" + (+(n / 1000).toFixed(1)) + "k" : "₹" + n; };
   function renderResults() {
     const el = $m("#mix-best");
     if (!el) return;
     const R = M.results;
     if (!R) { el.innerHTML = ""; return; }
     if (R.none) { el.innerHTML = `<div class="fi-plan fi-plan-warn">None of the splits reaches FI before ${lastYear() + 1} with this monthly amount. Try a bigger amount, a step-up, or the FI card's suggestions.</div>`; return; }
-    const pickHtml = (x, label, cls, why) => {
-      const stop = cls === "fastest" ? x.det.stop : x.safe && x.safe.stop != null ? x.safe.stop : (x.bestYear != null ? x.bestYear : x.det.stop);
-      const stable = x === R.best ? x.stableSafe : x.det.stableYears;
-      return `<div class="mix-pick ${cls}">
-        <div class="mix-pick-head"><span class="mix-badge">${esc(label)}</span><b>FI ${stop + 1}</b><span>${x.success != null ? Math.round(x.success) + "% chance" : ""}${stable != null ? ` · ${+stable.toFixed(1)} yrs stable` : ""} · swing ${(+x.risk.toFixed(1))}%</span></div>
-        <div class="muted small">${esc(why)}</div>
-        ${barHtml(x.mix)}${allocList(x.mix)}
-        <button type="button" class="btn btn-sm" data-mix-try="${cls}">Try it in the sliders</button></div>`;
-    };
-    const b = R.best;
-    const head = R.reached
-      ? `<b>Best for you:</b> FI from ${b.safe.stop + 1}${ageIn(b.safe.stop + 1) != null ? ` (age ${ageIn(b.safe.stop + 1)})` : ""}, with a ${Math.round(b.success)}% chance of never running short if you stop after ${b.safe.stop}.`
-      : `<b>No split reaches a ${TARGET}% chance</b> with ${esc(fmtINR(R.best.mix.B))} a month, even working until ${lastYear()}. The one with the best chance stops after ${b.bestYear}: ${Math.round(b.success)}%. A bigger monthly amount, a step-up or the FI card's suggestions would help more than the split.`;
+    const b = R.best, you = R.you, Y = R.Y;
+    const same = b.mix.segs.every((s) => Math.abs((b.mix.alloc[sid(s)] || 0) - (you.mix.alloc[sid(s)] || 0)) < 1000);
+    const fiTxt = (stop) => (stop != null ? String(stop + 1) : "Not yet");
+    const youFI = you.safeStop != null ? you.safeStop + 1 : null, bestFI = R.reached ? b.safe.stop + 1 : null;
+    const tiny = !same && Math.abs(b.success - you.successAtY) < 3 && (R.reached ? youFI === bestFI : true);
+    const head = tiny
+      ? `<b>Your split is about as good as the best one.</b> If you stop after ${Y}, the chance your money lasts is ${Math.round(you.successAtY)}% with yours and ${Math.round(b.success)}% with the best split. A difference that small is within the variation of the random runs, so changing the split wouldn't really move it.${R.reached ? "" : ` No split reaches a ${TARGET}% chance with ${esc(fmtINR(b.mix.B))} a month; a bigger amount, a step-up or the FI card's suggestions would help more.`}`
+      : same
+      ? `<b>Your split is already the best one found.</b> ${R.reached ? `FI from ${bestFI} with a ${Math.round(b.success)}% chance.` : `Its chance is ${Math.round(b.success)}% if you stop after ${Y}.`}`
+      : R.reached
+        ? `<b>Moving from your split to the best one:</b> FI with ≥${TARGET}% chance ${youFI ? youFI : "not yet"} → <b>${bestFI}</b>${ageIn(bestFI) != null ? ` (age ${ageIn(bestFI)})` : ""}. If you stop after ${Y}, the chance your money lasts goes from ${Math.round(you.successAtY)}% to <b>${Math.round(b.success)}%</b>.`
+        : `<b>No split reaches a ${TARGET}% chance</b> with ${esc(fmtINR(b.mix.B))} a month, even working until ${lastYear()}. The best one raises the chance (stopping after ${Y}) from ${Math.round(you.successAtY)}% to ${Math.round(b.success)}%. A bigger monthly amount, a step-up or the FI card's suggestions would help more than the split.`;
+    // Side-by-side table
+    const cols = [{ key: "you", x: you, label: "Your split now" }, { key: "best", x: b, label: "Best for you" }]
+      .concat(R.fastest ? [{ key: "fastest", x: R.fastest, label: "Fastest" }] : [], R.steady ? [{ key: "steady", x: R.steady, label: "Steadiest" }] : []);
+    const row = (label, f, cls) => `<tr class="${cls || ""}"><th scope="row">${label}</th>${cols.map((c) => `<td class="${c.key}">${f(c.x, c)}</td>`).join("")}</tr>`;
+    const delta = (v, base) => { const d = Math.round(v - base); return Math.abs(d) < 500 ? "" : `<span class="${d > 0 ? "up" : "down"}">${d > 0 ? "↑" : "↓"} ${kINR(Math.abs(d))}</span>`; };
+    const catRows = b.mix.segs.map((s, i) => row(`<i class="mix-dot" style="background:${colorOf(s, i)}"></i>${esc(s.name)}`, (x, c) => {
+      const v = x.mix.alloc[sid(s)] || 0;
+      return `${kINR(v)} <small>${pct(v / x.mix.B * 100)}</small> ${c.key === "you" ? "" : delta(v, you.mix.alloc[sid(s)] || 0)}`;
+    }, "cat")).join("");
+    const table = `<div class="table-scroll"><table class="data-table mix-compare">
+      <thead><tr><th></th>${cols.map((c) => `<th class="${c.key}">${esc(c.label)}</th>`).join("")}</tr></thead>
+      <tbody>
+        ${row(`FI year with ≥${TARGET}% chance`, (x, c) => `<b>${c.key === "you" ? fiTxt(you.safeStop) : c.key === "fastest" ? fiTxt(x.safe && x.safe.stop) : fiTxt(x.safe && x.safe.stop != null ? x.safe.stop : null)}</b>`)}
+        ${row("FI year with expected returns", (x) => fiTxt(x.det.stop))}
+        ${row(`Chance your money lasts, stopping after ${Y}`, (x) => `<b>${x.successAtY != null ? Math.round(x.successAtY) + "%" : "—"}</b>`)}
+        ${row(`Money you can use at the end of ${Y}`, (x) => (x.haveAtY != null ? esc(fmtINR(x.haveAtY)) : "—"))}
+        ${row(`Stable money then (years of expenses)`, (x) => (x.stableAtY != null ? (+x.stableAtY.toFixed(1)) + (x.stableAtY >= STABLE_YEARS ? " ✓" : "") : "—"))}
+        ${row("How much the new money swings", (x) => (+x.risk.toFixed(1)) + "%")}
+        <tr class="sub"><th scope="row" colspan="${cols.length + 1}">Each month</th></tr>
+        ${catRows}
+        <tr class="try"><th></th>${cols.map((c) => `<td>${c.key === "you" ? "" : `<button type="button" class="btn btn-sm" data-mix-try="${c.key}">Try it in the sliders</button>`}</td>`).join("")}</tr>
+      </tbody></table></div>`;
     let shiftHtml = "";
     if (R.shift && R.shift.best) {
-      const s = R.shift.best, sh = shiftedAlloc(b.mix);
-      shiftHtml = `<div class="mix-shift-tip"><b>Also:</b> from ${s.year}, put the new money for ${esc(b.mix.segs.filter((x) => !traits(x).stable && !traits(x).locked).map((x) => x.name).join(" and "))} into ${esc(b.mix.segs.filter((x) => traits(x).stable).map((x) => x.name).join(" and "))} instead.
-        Chance ${Math.round(R.shift.base)}% → <b>${Math.round(s.success)}%</b>, FI year stays ${b.safe.stop + 1}${s.stableYears != null ? `, stable money when you stop ${R.shift.stableBase != null ? (+R.shift.stableBase.toFixed(1)) + " → " : ""}${+s.stableYears.toFixed(1)} yrs` : ""}.
+      const s2 = R.shift.best, sh = shiftedAlloc(b.mix);
+      shiftHtml = `<div class="mix-shift-tip"><b>Also worth it:</b> from ${s2.year}, put the new money for ${esc(b.mix.segs.filter((x) => !traits(x).stable && !traits(x).locked).map((x) => x.name).join(" and "))} into ${esc(b.mix.segs.filter((x) => traits(x).stable).map((x) => x.name).join(" and "))} instead.
+        The chance goes from ${Math.round(R.shift.base)}% to <b>${Math.round(s2.success)}%</b> and the FI year stays ${b.safe.stop + 1}.
         ${allocList(b.mix, sh)}<button type="button" class="btn btn-sm" data-mix-try="best-shift">Try it with the shift</button></div>`;
     } else if (R.shift) {
-      shiftHtml = `<div class="mix-shift-tip muted">Moving new money into stable options in the last years before FI doesn't raise the chance here (${R.shift.tries.map((t) => `from ${t.year}: ${Math.round(t.success)}%`).join(", ")}, against ${Math.round(R.shift.base)}% without), so the best split stays as it is.</div>`;
+      shiftHtml = `<div class="mix-shift-tip muted">Moving new money into stable options in the last years before FI doesn't raise the chance here, so the best split stays as it is.</div>`;
     }
     el.innerHTML = `
       <div class="fi-plan">${head}</div>
-      <div class="mix-picks">
-        ${pickHtml(b, "Best for you", "best", R.reached ? `Earliest FI with at least ${TARGET}% chance and ${STABLE_YEARS} years of expenses in stable money.` : "The best chance found.")}
-        ${R.fastest ? pickHtml(R.fastest, "Fastest", "fastest", "Earliest FI with expected returns, but a lower chance if markets swing.") : ""}
-        ${R.steady ? pickHtml(R.steady, "Steadiest", "steady", "Swings least while still reaching FI as early as the best mix.") : ""}
+      <div class="mix-compare-charts">
+        <div class="mix-chart-box"><h4>Each month: your split <span class="key you">■</span> → best for you <span class="key best">■</span></h4>
+          <div class="chart-wrap" style="height:${60 + b.mix.segs.length * 52}px"><canvas id="chart-mix-move" role="img" aria-label="Monthly amount per category: your split and the best split"></canvas></div></div>
+        <div class="mix-chart-box"><h4>Chance your money lasts, if you stop after…</h4>
+          <div class="chart-wrap" style="height:260px"><canvas id="chart-mix-chance" role="img" aria-label="Chance your money lasts for each year you might stop, your split and the best split"></canvas></div>
+          <p class="muted small">Each pair of bars is a year you might stop working. The first year a bar reaches the dashed ${TARGET}% line is the FI year${R.reached && !same ? `: ${youFI ? youFI : "not within these years"} for your split, ${bestFI} for the best one` : ""}.</p></div>
       </div>
-      ${shiftHtml}
-      <div class="chart-wrap mix-chart"><canvas id="chart-mix-frontier" role="img" aria-label="Splits tried: swing against FI year"></canvas></div>
-      <p class="muted small">Each dot is a split Vault tried (${R.tried.length.toLocaleString("en-IN")} that reach FI, in ${R.step}% steps), coloured by its FI year: further left swings less, higher has more money with expected returns. Swinging more usually means more money on average but a wider range of outcomes, which is what the chance measures. The big dots are the picks above.</p>`;
+      <h4 class="mix-h4">Side by side</h4>
+      ${table}
+      ${shiftHtml}`;
     el.querySelectorAll("[data-mix-try]").forEach((btn) => btn.addEventListener("click", () => {
       const k = btn.dataset.mixTry, x = k === "fastest" ? R.fastest : k === "steady" ? R.steady : R.best;
       const shift = k === "best-shift" && R.shift && R.shift.best ? { on: true, year: R.shift.best.year } : { on: false, year: null };
@@ -495,32 +544,85 @@
       render(M.fi);
       toast("Loaded into the sliders. Press “Use this mix” to put it in your plan.");
     }));
-    drawChart(R);
+    drawMoveChart(R);
+    drawChanceChart(R);
   }
-  function drawChart(R) {
-    if (!$m("#chart-mix-frontier") || typeof makeChart !== "function") return;
-    const tc = themeColors();
-    const at = R.best.safe && R.best.safe.stop != null ? R.best.safe.stop : (R.best.bestYear != null ? R.best.bestYear : R.best.det.stop);
-    R.chartYear = at;
-    const pt = (x) => ({ x: +x.risk.toFixed(2), y: Math.round(x.det.usable[at] || 0), fi: x.det.stop + 1 });
-    const years = Array.from(new Set(R.tried.map((x) => x.det.stop + 1))).sort((a, b) => a - b);
-    const shades = ["#8b5cf6", "#06b6d4", "#fb923c", "#f43f5e", "#84cc16", "#94a3b8"];
-    const pick = (x, label, color) => (x ? [{ label, data: [pt(x)], backgroundColor: color, borderColor: "#ffffff", borderWidth: 2, pointRadius: 8, pointHoverRadius: 9, order: 0 }] : []);
-    makeChart("chart-mix-frontier", "scatter", {
-      datasets: pick(R.best, "Best for you", "#10d9a3").concat(pick(R.fastest, "Fastest", "#fbbf24"), pick(R.steady, "Steadiest", "#38bdf8"),
-        years.map((y, i) => ({ label: "FI " + y, data: R.tried.filter((x) => x.det.stop + 1 === y).map(pt), backgroundColor: shades[i % shades.length] + "55", pointRadius: 3.5, pointHoverRadius: 5, order: 1 })))
+  // Writes each bar's value at its end
+  const valueLabels = (fmt) => ({
+    id: "mixValueLabels",
+    afterDatasetsDraw(chart) {
+      const c = chart.ctx, tc = themeColors(), horiz = chart.options.indexAxis === "y";
+      c.save();
+      c.font = "600 11px Inter, system-ui, sans-serif"; c.fillStyle = tc.text;
+      chart.data.datasets.forEach((ds, di) => {
+        const meta = chart.getDatasetMeta(di);
+        if (meta.hidden) return;
+        meta.data.forEach((bar, i) => {
+          const t = fmt(ds.data[i], di, i);
+          if (!t) return;
+          if (horiz) { c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(t, bar.x + 6, bar.y); }
+          else { c.textAlign = "center"; c.textBaseline = "bottom"; c.fillText(t, bar.x, bar.y - 4); }
+        });
+      });
+      c.restore();
+    }
+  });
+  function drawMoveChart(R) {
+    if (!$m("#chart-mix-move") || typeof makeChart !== "function") return;
+    const tc = themeColors(), b = R.best, you = R.you;
+    const max = Math.max(1, ...b.mix.segs.map((s) => Math.max(b.mix.alloc[sid(s)] || 0, you.mix.alloc[sid(s)] || 0)));
+    makeChart("chart-mix-move", "bar", {
+      labels: b.mix.segs.map((s) => s.name),
+      datasets: [
+        { label: "Your split now", data: b.mix.segs.map((s) => Math.round(you.mix.alloc[sid(s)] || 0)), backgroundColor: "rgba(148,163,184,0.55)", borderRadius: 4, barPercentage: 0.8, categoryPercentage: 0.75 },
+        { label: "Best for you", data: b.mix.segs.map((s) => Math.round(b.mix.alloc[sid(s)] || 0)), backgroundColor: "#10d9a3", borderRadius: 4, barPercentage: 0.8, categoryPercentage: 0.75 }
+      ]
     }, {
+      indexAxis: "y",
+      layout: { padding: { right: 56 } },
       plugins: {
-        legend: { display: true, position: "top", labels: { color: tc.text, usePointStyle: true, pointStyle: "circle", boxWidth: 8, font: { size: 11, family: "Inter" } } },
+        legend: { display: false },
         tooltip: { backgroundColor: tc.tooltipBg, borderColor: tc.tooltipBorder, borderWidth: 1, titleColor: tc.text, bodyColor: tc.text, padding: 10,
-          callbacks: { label: (c) => ` ${c.dataset.label}: ${fmtINR(c.raw.y)} at the end of ${at} · FI ${c.raw.fi} · swing ${c.raw.x}%` } }
+          callbacks: { label: (c) => ` ${c.dataset.label}: ${fmtINR(c.raw)} a month` } }
       },
       scales: {
-        x: { title: { display: true, text: "Swing of new money (%) · further left is steadier", color: tc.textDim, font: { size: 10, family: "Inter" } }, ticks: { color: tc.textDim, font: { size: 10 } }, grid: { color: tc.grid } },
-        y: { title: { display: true, text: "Money you can use at the end of " + at + " (expected)", color: tc.textDim, font: { size: 10, family: "Inter" } },
-          ticks: { color: tc.textDim, font: { size: 10 }, callback: (v) => fmtINR(v), maxTicksLimit: 6 }, grid: { color: tc.grid } }
+        x: { min: 0, suggestedMax: max * 1.1, ticks: { color: tc.textDim, font: { size: 10 }, callback: (v) => kINR(v), maxTicksLimit: 5 }, grid: { color: tc.grid } },
+        y: { ticks: { color: tc.text, font: { size: 12, family: "Inter", weight: "600" } }, grid: { display: false } }
       }
-    });
+    }, [valueLabels((v) => kINR(v))]);
+  }
+  function drawChanceChart(R) {
+    if (!$m("#chart-mix-chance") || typeof makeChart !== "function") return;
+    const tc = themeColors();
+    const firstAt = (key) => R.years.find((y) => R.chance[key][y] >= TARGET);
+    const fYou = firstAt("you"), fBest = firstAt("best");
+    const target = {
+      id: "mixTarget",
+      afterDatasetsDraw(chart) {
+        const y = chart.scales.y.getPixelForValue(TARGET), { left, right } = chart.chartArea, c = chart.ctx;
+        c.save(); c.strokeStyle = "#f43f5e"; c.lineWidth = 1.5; c.setLineDash([6, 5]);
+        c.beginPath(); c.moveTo(left, y); c.lineTo(right, y); c.stroke(); c.setLineDash([]);
+        c.font = "700 11px Inter, system-ui, sans-serif"; c.fillStyle = "#f43f5e"; c.textAlign = "right"; c.textBaseline = "bottom";
+        c.fillText(`${TARGET}% target`, right, y - 3); c.restore();
+      }
+    };
+    makeChart("chart-mix-chance", "bar", {
+      labels: R.years.map(String),
+      datasets: [
+        { label: "Your split now", data: R.years.map((y) => Math.round(R.chance.you[y])), backgroundColor: "rgba(148,163,184,0.55)", borderRadius: 4, barPercentage: 0.8, categoryPercentage: 0.7 },
+        { label: "Best for you", data: R.years.map((y) => Math.round(R.chance.best[y])), backgroundColor: "#10d9a3", borderRadius: 4, barPercentage: 0.8, categoryPercentage: 0.7 }
+      ]
+    }, {
+      plugins: {
+        legend: { display: true, position: "top", labels: { color: tc.text, usePointStyle: true, pointStyle: "rectRounded", boxWidth: 10, font: { size: 11, family: "Inter" } } },
+        tooltip: { backgroundColor: tc.tooltipBg, borderColor: tc.tooltipBorder, borderWidth: 1, titleColor: tc.text, bodyColor: tc.text, padding: 10,
+          callbacks: { title: (items) => items.length ? `Stop working after ${items[0].label}` : "", label: (c) => ` ${c.dataset.label}: ${c.raw}% of random futures never run short` } }
+      },
+      scales: {
+        x: { title: { display: true, text: "Stop working after", color: tc.textDim, font: { size: 10, family: "Inter" } }, ticks: { color: tc.textDim, font: { size: 11 } }, grid: { display: false } },
+        y: { min: 0, max: 105, ticks: { color: tc.textDim, font: { size: 10 }, stepSize: 25, callback: (v) => (v <= 100 ? v + "%" : "") }, grid: { color: tc.grid } }
+      }
+    }, [target, valueLabels((v, di, i) => v + "%" + ((di === 0 && R.years[i] === fYou) || (di === 1 && R.years[i] === fBest) ? " ✓" : ""))]);
   }
 
   /* ---------------- use it, and undo ---------------- */

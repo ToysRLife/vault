@@ -2114,3 +2114,23 @@ input:focus, select:focus, textarea:focus {
 .mix-card .mix-budget .field { min-width: 0; }
 .mix-card .mix-budget .field input { width: 100%; min-width: 0; box-sizing: border-box; }
 .mix-limits-wrap { max-width: 100%; overflow-x: auto; }
+/* Mix simulator results: from your split to the best one */
+.mix-compare-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin: 12px 0 6px; }
+.mix-chart-box { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.mix-chart-box h4, .mix-h4 { margin: 0 0 8px; font-size: 13.5px; font-weight: 700; }
+.mix-h4 { margin: 14px 2px 8px; }
+.mix-chart-box .key { font-size: 14px; }
+.mix-chart-box .key.you { color: rgba(148,163,184,0.9); }
+.mix-chart-box .key.best { color: #10d9a3; }
+.mix-compare th, .mix-compare td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mix-compare thead th.best, .mix-compare td.best { background: rgba(16,217,163,0.08); }
+.mix-compare thead th.best { color: #10d9a3; }
+.mix-compare tbody th { font-weight: 500; color: var(--text-muted); text-align: left; }
+.mix-compare tr.sub th { color: var(--text); font-weight: 700; padding-top: 12px; }
+.mix-compare tr.cat th { display: flex; align-items: center; gap: 6px; }
+.mix-compare td small { color: var(--text-muted); margin-left: 2px; }
+.mix-compare .up { color: #10d9a3; font-size: 12px; margin-left: 4px; }
+.mix-compare .down { color: #f43f5e; font-size: 12px; margin-left: 4px; }
+.mix-compare .mix-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.mix-compare tbody th, .mix-compare thead th { text-transform: none; letter-spacing: normal; font-size: 13px; }
+.mix-compare thead th { font-weight: 700; color: var(--text); }
