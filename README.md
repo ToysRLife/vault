@@ -191,6 +191,15 @@ Every holding, grouped by category (Equity, FD, Gold, Savings, Retirement, your 
 
 The By Asset Class chart and *Contributions & returns by year* (▶ for a different amount in one year or from a year on) are below.
 
+## After FI: how to pull your money (Future tab)
+Once you stop working, how much to take out each year, from which category, and in what order. It uses the same plan and stop year as the FI card, so the numbers match. If you don't reach FI, it starts after your work income ends.
+- **Your first year after FI**: what you spend, the income still coming (rent, pension), how much to pull (in total and per month), the split by category, and the tax on what you sell.
+- **How to pull**, step by step: use income first, then sell in your plan's order; once a year, move that year's amount to savings and pay yourself monthly (or use an SWP); keep 2–3 years of pulls in FD, savings or bonds for bad market years; when PF/NPS unlocks and equity moves to FD; tax basics.
+- **Which order works best for you**: *A bit of everything*, *FD & savings first* and *Equity first*, each with its FI year, how long the money lasts, what's left to use at the end, and the tax after FI. The best one is marked (earliest FI, then longest-lasting, then most left). Click one to preview it (nothing is saved); **Use this order in my plan** saves it, and the FI card offers Undo. It's the same setting as FI details → *Spend first*.
+- **Year by year**: a chart and a table showing what you spend, income, the pull from each category, tax and money left. PF/NPS unlocks and any shortfall are marked. Switch between *A year* and *A month*, and between *Actual ₹* and *Today's ₹* (inflation taken out).
+
+General information from your own plan, not financial advice.
+
 ## Investment Mix Simulator (Future tab)
 Split your monthly investing across your categories and see when you'd reach FI, or let Vault find the best split.
 - **Budget**: monthly amount, from which January, yearly step-up. It starts at what your plan puts in that year.

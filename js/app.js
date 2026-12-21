@@ -2448,6 +2448,7 @@ function renderProjections() {
   let fi = null;
   try { fi = fiAnalysis(); } catch (e) { console.warn("FI compute failed:", e); }
   renderFIPanel(fi);
+  if (window.VaultPull) { try { VaultPull.render(fi); } catch (e) { console.warn("After FI pulls", e); } }
   if (window.VaultMix) { try { VaultMix.render(fi); } catch (e) { console.warn("Mix simulator", e); } }
 
   // Run projection (segment-driven, respects locked rows)
@@ -2797,6 +2798,15 @@ function simulatePlan(opts = {}) {
     return b;
   };
   const addTo = (b, amt) => { b.bal += amt; b.cost += amt; };
+  // opts.trackDraws: also record, each year, how much is sold from each category (for "After FI: how to pull")
+  const track = !!opts.trackDraws;
+  const labelOf = (b) => {
+    if (!b.seg) return b.name || "Money";
+    if (b.role === "property-sell") return "Property you'd sell";
+    const c = typeof categoryForSegment === "function" ? categoryForSegment(b.seg) : null;
+    return (c && c.name) || b.seg.name || "Money";
+  };
+  const keyOf = (b) => (b.seg ? "seg:" + b.seg.id + (b.role === "property-sell" ? ":sell" : "") : "x:" + (b.name || "money"));
   const usableRole = (r) => r === "liquid" || r === "property-sell";
   const usable = () => buckets.filter(b => usableRole(b.role));
   const usableTotal = () => usable().reduce((s, b) => s + b.bal, 0);
@@ -2853,6 +2863,7 @@ function simulatePlan(opts = {}) {
     let exemptLeft = TAX_RULES.equityExempt * idx;
     let income = 0, pension = 0, expense = 0, contrib = 0, drawn = 0, unpaid = 0, leftover = 0, lateContrib = 0;
     let tax = 0, gainsTax = 0, incomeTax = 0, interestEarned = 0, otherTaxable = 0;
+    const drawList = [], evs = [];
     const equityGainsTax = (g) => { const t = Math.max(0, g - exemptLeft) * gainsTaxRate(); exemptLeft = Math.max(0, exemptLeft - g); return t; };
     if (i > 0) {
       incomes.forEach(s => {
@@ -2895,6 +2906,7 @@ function simulatePlan(opts = {}) {
           let moved = equityB.bal;
           if (taxOn) { const t = equityGainsTax(Math.max(0, equityB.bal - equityB.cost)); gainsTax += t; moved -= t; }
           addTo(fdB, moved);
+          if (track) evs.push({ type: "rebalance", amount: moved, from: labelOf(equityB), to: labelOf(fdB) });
           equityB.bal = 0; equityB.cost = 0;
         }
         flags.rebalanced = true;
@@ -2915,6 +2927,7 @@ function simulatePlan(opts = {}) {
           if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet);
           addTo(fdB, lump);
           if (toPension > 0) { if (!annuityB) annuityB = extra("annuity", "Pension annuity", 0.06); annuityB.bal += toPension; }
+          if (track) evs.push({ type: "unlock", total, toPension, lump, to: labelOf(fdB), pensionRate: annuityB ? annuityRate(annuityB) : 0.06 });
           ret.forEach(b => { b.bal = 0; b.cost = 0; });
         }
         // Your own locked categories (like PPF) unlock with PF/NPS and become money you can use, all of it
@@ -2927,6 +2940,7 @@ function simulatePlan(opts = {}) {
           }
           if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet);
           addTo(fdB, amt);
+          if (track) evs.push({ type: "locked", name: labelOf(b), amount: amt, to: labelOf(fdB) });
           b.bal = 0; b.cost = 0;
         });
         flags.unlocked = true;
@@ -2950,6 +2964,17 @@ function simulatePlan(opts = {}) {
         if (taxOn) for (let k = 0; k < 12; k++) { const next = Math.min(have, need + taxOf(allocate(W))); if (Math.abs(next - W) < 1) { W = next; break; } W = next; }
         const amounts = allocate(W);
         const t = taxOf(amounts);
+        if (track) {
+          let eqG = 0;
+          amounts.forEach((w, b) => { if (b.kind === "equity") eqG += gainIn(b, w); });
+          const eqTax = taxOn ? Math.max(0, eqG - exemptLeft) * gainsTaxRate() : 0;
+          amounts.forEach((w, b) => {
+            if (!(w > 0.5)) return;
+            const g = gainIn(b, w);
+            const tx = !taxOn ? 0 : b.kind === "equity" ? (eqG > 0 ? eqTax * g / eqG : 0) : b.kind === "gains" ? g * gainsTaxRate() : 0;
+            drawList.push({ key: keyOf(b), name: labelOf(b), kind: b.kind, amount: w, gain: g, tax: tx, before: b.bal });
+          });
+        }
         if (taxOn) { let eq = 0; amounts.forEach((w, b) => { if (b.kind === "equity") eq += gainIn(b, w); }); exemptLeft = Math.max(0, exemptLeft - eq); }
         amounts.forEach((w, b) => { const f = b.bal > 0 ? Math.min(1, w / b.bal) : 0; b.cost = Math.max(0, b.cost * (1 - f)); b.bal = Math.max(0, b.bal - w); });
         gainsTax += t;
@@ -2982,6 +3007,11 @@ function simulatePlan(opts = {}) {
       stable: buckets.filter(b => b.stable).reduce((t, b) => t + b.bal, 0),
       override: ov || null, startUsable
     });
+    if (track) {
+      const r = rows[rows.length - 1];
+      r.draws = drawList; r.events = evs;
+      r.balances = usable().filter(b => b.bal > 0.5).map(b => ({ key: keyOf(b), name: labelOf(b), kind: b.kind, bal: b.bal }));
+    }
   }
   return rows;
 }
