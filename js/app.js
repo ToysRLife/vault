@@ -458,7 +458,6 @@ function renderTab(name) {
     case "statements": /* static */ break;
     case "income": renderIncome(); break;
     case "planned-expenses": renderPlannedExpenses(); break;
-    case "planned-investments": renderPlannedInvestments(); break;
     case "goals": renderGoals(); break;
     case "projections": renderProjections(); break;
     case "settings": updateStorageInfo(); renderInvestmentCategoriesEditor(); renderTaxonomyEditor(); break;
@@ -804,7 +803,7 @@ function renderInvestments() {
   $("#inv-unrealised").textContent = fmtINR(inv.current - inv.invested);
   $("#inv-realised").textContent = fmtINR(inv.realized);
   const invContribEl = $("#inv-annual-contrib");
-  if (invContribEl) invContribEl.textContent = fmtINR(inv.contrib);
+  if (invContribEl) invContribEl.innerHTML = `${fmtINR(inv.contrib)}${inv.contrib > 0 ? `<span class="summary-sub">${fmtINR(inv.contrib / 12)} a month</span>` : ""}`;
 
   // Category breakdown bar
   const cats = {};
@@ -823,29 +822,182 @@ function renderInvestments() {
     ]
   });
 
-  // Table
-  renderTable("tbl-investments", appData.investments, [
-    { key: "entity", label: "Entity" },
-    { key: "category", label: "Category" },
-    { key: "term", label: "Term" },
-    { key: "owner", label: "Owner" },
-    { key: "invested_lakh", label: "Invested (L)", num: true },
-    { key: "current_value_lakh", label: "Current (L)", num: true },
-    { key: "annual_contribution_lakh", label: "Annual Contrib (L)", num: true },
-    { key: "return_pct", label: "Return %", num: true, fmt: v => hasValue(v) ? String(Number(v)) : "" },
-    { key: "realized_profit_lakh", label: "Realized (L)", num: true },
-    { key: "expiry", label: "Expiry" },
-    { key: "notes", label: "Notes" }
-  ], "investments");
   const defEl = $("#inv-return-defaults");
   if (defEl) {
     const used = investmentCategories().filter(c => !c.noContrib && (appData.investments || []).some(h => holdingCategoryKey(h.category) === (c.builtin ? c.key : c.name)));
-    defEl.innerHTML = used.length ? `Return % left blank uses the category's default: ${used.map(c => `${escapeHtml(c.name)} ${Number(c.return_pct)}%`).join(" · ")}. <a href="#" data-goto-settings>Change in Settings</a>` : "";
+    defEl.innerHTML = `Amounts in ₹ lakh. <b>Monthly × 12 = Annual</b>: what you add to a holding this year; your plan uses it (blank = nothing set).` + (used.length ? ` A grey Return % is the category's default: ${used.map(c => `${escapeHtml(c.name)} ${Number(c.return_pct)}%`).join(" · ")}. <a href="#" data-goto-settings>Change in Settings</a>` : "");
     const a = defEl.querySelector("[data-goto-settings]");
     if (a) a.addEventListener("click", (e) => { e.preventDefault(); const n = document.querySelector('.nav-item[data-tab="settings"]'); if (n) n.click(); setTimeout(() => { const c = $("#inv-cat-editor"); if (c) c.scrollIntoView({ block: "start" }); }, 50); });
   }
   syncInvestmentBalancesFromHoldings(false);
+  renderInvestmentGroups();               // holdings, one group per category
   renderCategoryPlan($("#inv-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && !["property", "annuity"].includes(segRole(s))), renderInvestments);
+}
+
+/* Holdings grouped by category: search and open/close each category (kept for this visit only) */
+let invSearch = "";
+const invCollapsed = new Set();      // categories you closed
+const invSearchClosed = new Set();   // categories you closed while searching (forgotten when the search changes)
+function renderInvestmentGroups() {
+  const root = $("#inv-groups");
+  if (!root) return;
+  const y = new Date().getFullYear(), ny = y + 1;
+  const holdings = appData.investments || [];
+  if (!holdings.length) {
+    root.innerHTML = `<div class="muted" style="padding:30px;text-align:center"><p>No holdings yet.</p>
+      <p class="small">Click <b>+ Add</b> or <b>Import</b> above. Each holding goes into its category here, with what you add to it every year.</p></div>`;
+    applyInvFilter();
+    return;
+  }
+  const cats = investmentCategories().filter(c => !c.noContrib);
+  const keyOf = c => c.builtin ? c.key : c.name;
+  const order = cats.filter(c => keyOf(c) !== "Other").map(keyOf).concat(["Other"]);
+  const nameOf = k => { const c = cats.find(x => keyOf(x) === k); return c ? c.name : k; };
+  const defReturn = k => { const c = cats.find(x => keyOf(x) === k); return c && hasValue(c.return_pct) ? Number(c.return_pct) : null; };
+  // The plan's row for each category (this year's and next year's amount, step-up, end year)
+  const segFor = {};
+  (appData.projection_segments || []).filter(s => s.type === "investment").forEach(s => {
+    const c = categoryForSegment(s);
+    if (c && !c.noContrib && !segFor[keyOf(c)]) segFor[keyOf(c)] = s;
+  });
+  const byKey = {};
+  holdings.forEach(h => { const k = holdingCategoryKey(h.category); (byKey[k] = byKey[k] || []).push(h); });
+  const cur = h => Number(h.current_value_lakh || 0) * 100000;
+  const add = h => hasValue(h.annual_contribution_lakh) ? Number(h.annual_contribution_lakh) * 100000 : 0;
+  const grand = holdings.reduce((t, h) => t + cur(h), 0);
+  const stepOf = (seg) => { const r = typeof carryRuleFor === "function" ? carryRuleFor(seg.id, ny) : null; return r && hasValue(r.growth_pct) ? Number(r.growth_pct) : Number(seg.yoy_growth_pct || 0); };
+  const L = (v, d = 2) => toLakh(v, d);
+  const keys = order.filter(k => byKey[k]).concat(Object.keys(byKey).filter(k => !order.includes(k)));
+  root.innerHTML = keys.map(k => {
+    const rows = byKey[k].slice().sort((a, b) => cur(b) - cur(a));
+    const name = nameOf(k), seg = segFor[k];
+    const value = rows.reduce((t, h) => t + cur(h), 0), invested = rows.reduce((t, h) => t + investedRupees(h), 0);
+    const gain = value - invested, gainPct = invested > 0 ? gain / invested * 100 : null;
+    const fromHoldings = rows.reduce((t, h) => t + add(h), 0);
+    const now = seg ? contribAtYear(seg, y) : fromHoldings, next = seg ? contribAtYear(seg, ny) : fromHoldings;
+    const other = now - fromHoldings, idle = rows.filter(h => add(h) <= 0).length;
+    const plan = [];
+    if (now > 0) plan.push(`Adding ${fmtINR(now / 12)} a month (${fmtINR(now)} a year)`);
+    else plan.push(next > 0 ? "Nothing added this year" : "Not adding anything new");
+    if (seg && next > 0 && Math.abs(next - now * (1 + Number(seg.yoy_growth_pct || 0) / 100)) > 100 && next !== now) plan.push(`from ${ny}: ${fmtINR(next / 12)} a month`);
+    if (seg && (now > 0 || next > 0)) { const st = stepOf(seg); if (st) plan.push(`step-up ${+st.toFixed(2)}% a year`); }
+    if (seg && Number(seg.end_year) && (now > 0 || next > 0)) plan.push(`until ${Number(seg.end_year)}`);
+    const dr = defReturn(k);
+    const body = rows.map(h => {
+      const v = cur(h), inv = investedRupees(h), g = v - inv, gp = inv > 0 ? g / inv * 100 : null, a = add(h);
+      const sub = [h.term, h.expiry ? `till ${h.expiry}` : "", Number(h.realized_profit_lakh) ? `realised ₹${Number(h.realized_profit_lakh)}L` : ""].filter(Boolean).join(" · ");
+      const search = [h.entity, h.owner, name, h.category, h.term, h.notes, h.expiry].filter(Boolean).join(" ").toLowerCase();
+      const ret = hasValue(h.return_pct) ? `${+Number(h.return_pct)}` : (dr !== null ? `<span class="muted" title="${escapeHtml(name)} default (Settings)">${dr}</span>` : "");
+      return `
+        <tr data-inv-id="${escapeHtml(String(h.id))}" data-search="${escapeHtml(search)}" data-value="${Math.round(v)}" data-add="${Math.round(a)}">
+          <td class="inv-name"><span class="inv-entity" title="${escapeHtml(h.entity || "")}">${escapeHtml(h.entity || "(no name)")}</span>${sub ? `<span class="inv-sub">${escapeHtml(sub)}</span>` : ""}</td>
+          <td>${escapeHtml(h.owner || "")}</td>
+          <td class="num">${L(inv)}</td>
+          <td class="num"><b>${L(v)}</b></td>
+          <td class="num">${Math.abs(g) >= 500 ? `<span class="${g >= 0 ? "text-success" : "text-danger"}">${g >= 0 ? "+" : "−"}${L(Math.abs(g))}</span>${gp !== null ? `<span class="inv-sub">${g >= 0 ? "+" : "−"}${Math.abs(gp).toFixed(1)}%</span>` : ""}` : `<span class="muted">—</span>`}</td>
+          <td class="num">${ret}</td>
+          <td class="inv-amt"><input type="number" step="0.001" min="0" class="num" data-inv-amt="monthly" value="${hasValue(h.annual_contribution_lakh) ? L(a / 12, 3) : ""}" placeholder="—" aria-label="Monthly amount for ${escapeHtml(h.entity || "")}"></td>
+          <td class="inv-amt"><input type="number" step="0.01" min="0" class="num" data-inv-amt="annual" value="${hasValue(h.annual_contribution_lakh) ? +Number(h.annual_contribution_lakh).toFixed(4) : ""}" placeholder="—" aria-label="Annual amount for ${escapeHtml(h.entity || "")}"></td>
+          <td class="muted small inv-notes" title="${escapeHtml(h.notes || "")}">${escapeHtml(h.notes || "")}</td>
+          <td class="actions"><button class="btn-mini" data-action="edit" data-entity="investments" data-id="${escapeHtml(String(h.id))}" title="Edit">✎</button><button class="btn-mini danger" data-action="delete" data-entity="investments" data-id="${escapeHtml(String(h.id))}" title="Delete">🗑</button></td>
+        </tr>`;
+    }).join("");
+    return `
+      <div class="exp-group inv-group" data-cat="${escapeHtml(k)}">
+        <div class="inv-group-head">
+          <button type="button" class="inv-toggle" aria-expanded="true"><span class="inv-chev" aria-hidden="true">▾</span><h4>${escapeHtml(name)} <span class="exp-group-count">${rows.length}</span><span class="inv-match"></span></h4></button>
+          <div class="inv-figs">
+            <div><b>${fmtINR(value)}</b> <span class="muted">· invested ${fmtINR(invested)}</span>${gainPct !== null && Math.abs(gain) >= 500 ? ` · <span class="${gain >= 0 ? "text-success" : "text-danger"}">${gain >= 0 ? "+" : "−"}${Math.abs(gainPct).toFixed(1)}%</span>` : ""}${grand > 0 ? ` <span class="muted">· ${Math.round(value / grand * 100)}% of total</span>` : ""}</div>
+            <div class="muted">${plan.map(escapeHtml).join(" · ")}</div>
+          </div>
+          <button class="btn btn-sm" data-inv-add="${escapeHtml(k)}">+ Add to ${escapeHtml(name)}</button>
+        </div>
+        <div class="inv-group-body table-scroll">
+          <table class="data-table inv-table"><colgroup><col class="c-name"><col class="c-acct"><col class="c-num"><col class="c-num"><col class="c-gain"><col class="c-ret"><col class="c-amt"><col class="c-amt"><col class="c-notes"><col class="c-act"></colgroup>
+            <thead><tr><th>Holding</th><th>Account</th><th class="num">Invested ₹L</th><th class="num">Current ₹L</th><th class="num">Gain ₹L</th><th class="num">Return %</th><th class="num">Monthly ₹L</th><th class="num">Annual ₹L</th><th>Notes</th><th></th></tr></thead>
+            <tbody>${body}
+              ${other > 1 ? `<tr class="inv-other"><td class="muted" colspan="6">Set on your plan, not on a holding <span class="small">(change it in Contributions &amp; returns by year, below)</span></td><td class="num muted">${L(other / 12, 3)}</td><td class="num muted">${L(other)}</td><td colspan="2"></td></tr>` : ""}
+              <tr class="inv-total"><td colspan="2"><b>Total</b>${idle > 0 && now > 0 ? ` <span class="muted small">· ${idle} ${idle === 1 ? "holding gets" : "holdings get"} nothing new</span>` : ""}</td><td class="num"><b>${L(invested)}</b></td><td class="num"><b>${L(value)}</b></td><td class="num"><b class="${gain >= 0 ? "text-success" : "text-danger"}">${gain >= 0 ? "+" : "−"}${L(Math.abs(gain))}</b></td><td></td><td class="num"><b>${L(now / 12, 3)}</b></td><td class="num"><b>${L(now)}</b></td><td colspan="2"></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }).join("");
+  const reAdd = (appData.real_estate || []).reduce((t, r) => t + Number(r.annual_contribution || 0), 0);
+  if (reAdd > 0) root.insertAdjacentHTML("beforeend", `<p class="muted small inv-foot">Real estate adds ${fmtINR(reAdd)} a year more: see the Real Estate tab.</p>`);
+  // Open / close a category
+  root.querySelectorAll(".inv-toggle").forEach(b => b.addEventListener("click", () => {
+    const k = b.closest(".inv-group").dataset.cat, set = invSearch.trim() ? invSearchClosed : invCollapsed;
+    set.has(k) ? set.delete(k) : set.add(k);
+    applyInvFilter();
+  }));
+  root.querySelectorAll("[data-inv-add]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.invAdd;
+    invCollapsed.delete(k);
+    openEditModal("investments", null, { category: k === "Other" ? "" : k, term: "Long Term" });
+  }));
+  root.querySelectorAll("button[data-action]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.action === "edit") openEditModal("investments", b.dataset.id);
+    else if (b.dataset.action === "delete") deleteRow("investments", b.dataset.id);
+  }));
+  // Monthly × 12 = the holding's Annual contribution (blank = not set)
+  root.querySelectorAll("input[data-inv-amt]").forEach(inp => inp.addEventListener("change", () => {
+    const h = holdings.find(x => String(x.id) === inp.closest("tr").dataset.invId);
+    if (!h) return;
+    if (String(inp.value).trim() === "") h.annual_contribution_lakh = "";
+    else {
+      const v = Math.max(0, Number(inp.value) || 0);
+      h.annual_contribution_lakh = +(inp.dataset.invAmt === "monthly" ? v * 12 : v).toFixed(4);
+    }
+    syncInvestmentBalancesFromHoldings();
+    saveAll();
+    renderInvestments();
+  }));
+  applyInvFilter();
+}
+// Show the holdings that match the search, and open or close each category
+function applyInvFilter() {
+  const root = $("#inv-groups"), info = $("#inv-search-info");
+  if (!root) return;
+  const words = invSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  let total = 0, shown = 0, value = 0, adding = 0, groups = 0;
+  root.querySelectorAll(".inv-group").forEach(g => {
+    const k = g.dataset.cat;
+    const trs = [...g.querySelectorAll("tr[data-inv-id]")];
+    let n = 0;
+    trs.forEach(tr => {
+      const hit = !searching || words.every(w => tr.dataset.search.includes(w));
+      tr.hidden = !hit;
+      if (hit) { n++; value += Number(tr.dataset.value) || 0; adding += Number(tr.dataset.add) || 0; }
+    });
+    total += trs.length; shown += n; if (n) groups++;
+    g.querySelectorAll("tr.inv-other, tr.inv-total").forEach(tr => { tr.hidden = searching; });
+    g.hidden = searching && n === 0;
+    const open = searching ? !invSearchClosed.has(k) : !invCollapsed.has(k);
+    g.classList.toggle("collapsed", !open);
+    const t = g.querySelector(".inv-toggle");
+    if (t) { t.setAttribute("aria-expanded", String(open)); t.title = open ? "Hide holdings" : "Show holdings"; }
+    const m = g.querySelector(".inv-match");
+    if (m) m.textContent = searching && n < trs.length ? `${n} match${n === 1 ? "" : "es"}` : "";
+  });
+  if (info) {
+    const q = invSearch.trim();
+    info.innerHTML = !total ? "" : !searching ? `${total} holding${total === 1 ? "" : "s"} in ${groups} categor${groups === 1 ? "y" : "ies"}`
+      : shown ? `<b>${shown}</b> of ${total} holdings match “${escapeHtml(q)}” · worth ${fmtINR(value)}${adding > 0 ? ` · adding ${fmtINR(adding / 12)} a month` : ""}`
+      : `No holding matches “${escapeHtml(q)}”. Try a fund name, an account (Self, HUF), a category or a word from the notes.`;
+  }
+}
+function wireInvestmentSearch() {
+  const box = $("#inv-search");
+  if (box) {
+    box.value = invSearch;
+    box.addEventListener("input", () => { invSearch = box.value; invSearchClosed.clear(); applyInvFilter(); });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape" && box.value) { e.preventDefault(); box.value = ""; invSearch = ""; invSearchClosed.clear(); applyInvFilter(); } });
+  }
+  const keys = () => [...document.querySelectorAll("#inv-groups .inv-group")].map(g => g.dataset.cat);
+  $("#inv-expand-all")?.addEventListener("click", () => { invCollapsed.clear(); invSearchClosed.clear(); applyInvFilter(); });
+  $("#inv-collapse-all")?.addEventListener("click", () => { keys().forEach(k => { invCollapsed.add(k); invSearchClosed.add(k); }); applyInvFilter(); });
 }
 
 /* -------------------- Loans tab -------------------- */
@@ -1947,92 +2099,6 @@ function applyStandardExpenseStructure() {
   saveAll();
   renderPlannedExpenses();
   toast(`Loaded ${STANDARD_EXPENSE_STRUCTURE.length} expense items across ${EXPENSE_CATEGORY_ORDER.length} categories. Edit amounts to match your situation.`);
-}
-
-/* -------- Planned Investments: each category's yearly contributions, with the holdings behind them -------- */
-function renderPlannedInvestments() {
-  const listEl = $("#planned-investments-list"), summaryEl = $("#planned-inv-summary");
-  if (!listEl || !summaryEl) return;
-  try { autoSyncSegmentBalances(); } catch (e) { console.warn("sync:", e); }
-  const y = new Date().getFullYear(), ny = y + 1;
-  const contribOf = (src, r) => src && src.tab === "real-estate" ? Number(r.annual_contribution || 0) : Number(r.annual_contribution_lakh || 0) * 100000;
-  const groups = (appData.projection_segments || []).filter(s => s.type === "investment").map(seg => {
-    const src = holdingSourceFor(seg);
-    const rows = src ? src.rows.filter(r => contribOf(src, r) > 0) : [];
-    const now = contribAtYear(seg, y), next = contribAtYear(seg, ny);
-    const fromHoldings = rows.reduce((t, r) => t + contribOf(src, r), 0);
-    return { seg, src, rows, now, next, fromHoldings, idle: src ? src.rows.length - rows.length : 0 };
-  }).filter(g => g.now > 0 || g.next > 0 || g.rows.length);
-  const totalNow = groups.reduce((t, g) => t + g.now, 0), totalNext = groups.reduce((t, g) => t + g.next, 0);
-  const holdingCount = groups.reduce((t, g) => t + g.rows.length, 0);
-  summaryEl.innerHTML = `
-    <div class="summary"><span class="label">Categories</span><span class="value">${groups.length}</span></div>
-    <div class="summary"><span class="label">Holdings putting money in</span><span class="value">${holdingCount}</span></div>
-    <div class="summary"><span class="label">Annual investment (${y})</span><span class="value">${fmtINR(totalNow)}</span></div>
-    <div class="summary"><span class="label">Monthly equivalent</span><span class="value">${fmtINR(totalNow / 12)}</span></div>
-    ${Math.abs(totalNext - totalNow) > 1 ? `<div class="summary"><span class="label">From ${ny}</span><span class="value">${fmtINR(totalNext / 12)} a month</span></div>` : ""}`;
-  if (!groups.length) {
-    listEl.innerHTML = `<div class="muted" style="padding:30px;text-align:center"><p>No yearly investments yet.</p>
-      <p class="small">Add an <b>Annual contribution</b> to a holding on the Investments tab (for example your SIP × 12), and it shows up here by category.</p></div>`;
-    return;
-  }
-  const stepOf = (g) => { const r = typeof carryRuleFor === "function" ? carryRuleFor(g.seg.id, ny) : null; return r && hasValue(r.growth_pct) ? Number(r.growth_pct) : Number(g.seg.yoy_growth_pct || 0); };
-  listEl.innerHTML = groups.map(g => {
-    const cat = categoryForSegment(g.seg);
-    const name = (cat && cat.name) || g.seg.name || "Investment";
-    const until = Number(g.seg.end_year) || null;
-    const meta = [`This year ${fmtINR(g.now)} · ${fmtINR(g.now / 12)} a month`];
-    if (Math.abs(g.next - g.now * (1 + Number(g.seg.yoy_growth_pct || 0) / 100)) > 100 && g.next !== g.now) meta.push(`From ${ny}: ${fmtINR(g.next)} a year (${fmtINR(g.next / 12)} a month)`);
-    meta.push(`step-up ${+stepOf(g).toFixed(2)}% a year`);
-    if (until) meta.push(`until ${until}`);
-    const editable = g.src && g.src.tab === "investments";
-    const other = g.now - g.fromHoldings;
-    return `
-      <div class="exp-group">
-        <div class="exp-group-head">
-          <h4>${escapeHtml(name)} <span class="exp-group-count">${g.rows.length}</span></h4>
-          <div class="exp-group-meta"><span class="muted small">${meta.map(escapeHtml).join(" · ")}</span>
-            ${editable ? `<button class="btn btn-sm" data-plinv-add="${escapeHtml(g.src.label || name)}">+ Add to ${escapeHtml(name)}</button>` : ""}</div>
-        </div>
-        <div class="table-scroll">
-          <table class="data-table plinv-table"><colgroup><col class="c-name"><col class="c-acct"><col class="c-num"><col class="c-num"><col class="c-share"><col class="c-notes"><col class="c-act"></colgroup>
-            <thead><tr><th>${g.src && g.src.tab === "real-estate" ? "Property" : "Holding"}</th><th>Account</th><th class="num">Monthly ₹L</th><th class="num">Annual ₹L</th><th class="num">Share</th><th>Notes</th><th></th></tr></thead>
-            <tbody>
-              ${g.rows.map(r => { const a = contribOf(g.src, r); return `
-                <tr data-plinv-id="${escapeHtml(String(r.id))}" data-plinv-tab="${escapeHtml(g.src.tab)}">
-                  <td class="plinv-name">${escapeHtml(r.entity || r.property || "")}</td>
-                  <td>${escapeHtml(r.owner || "")}</td>
-                  <td><input type="number" step="0.001" class="num" data-plinv="monthly" value="${toLakh(a / 12, 3)}"></td>
-                  <td><input type="number" step="0.01" class="num" data-plinv="annual" value="${toLakh(a)}"></td>
-                  <td class="num muted">${g.now > 0 ? Math.round(a / g.now * 100) + "%" : ""}</td>
-                  <td class="muted small plinv-notes">${escapeHtml(String(r.notes || "").replace(/\s*·\s*from .*$/i, "").slice(0, 60))}</td>
-                  <td class="actions">${editable ? `<button class="btn-mini" data-plinv-edit="${escapeHtml(String(r.id))}" title="Edit holding">✎</button>` : ""}</td>
-                </tr>`; }).join("")}
-              ${other > 1 ? `<tr class="plinv-other"><td class="plinv-name muted" colspan="2">Set on your plan, not on a holding</td><td class="num muted">${toLakh(other / 12, 3)}</td><td class="num muted">${toLakh(other)}</td><td class="num muted">${g.now > 0 ? Math.round(other / g.now * 100) + "%" : ""}</td><td class="muted small" colspan="2">Change it on the Investments tab (Contributions &amp; returns by year)</td></tr>` : ""}
-              <tr class="plinv-total"><td colspan="2"><b>Total</b>${g.idle > 0 ? ` <span class="muted small">· ${g.idle} other ${g.idle === 1 ? "holding gets" : "holdings get"} nothing new</span>` : ""}</td><td class="num"><b>${toLakh(g.now / 12, 3)}</b></td><td class="num"><b>${toLakh(g.now)}</b></td><td></td><td colspan="2"></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  }).join("") + `<p class="muted small plinv-foot">Each holding's <b>Annual contribution</b> (Investments tab), added up by category the way your plan uses it. Change a monthly or annual amount here and it updates the holding. The step-up and the year contributions stop come from Settings → Investment categories; a different amount from ${ny} on is set with ▶ on the Investments tab, and then that amount is what your plan uses from ${ny}.</p>`;
-  // Editing an amount updates the holding (monthly × 12 = annual)
-  listEl.querySelectorAll("tr[data-plinv-id] input[data-plinv]").forEach(inp => inp.addEventListener("change", () => {
-    const tr = inp.closest("tr"), id = tr.dataset.plinvId, tab = tr.dataset.plinvTab;
-    const v = Math.max(0, Number(inp.value) || 0);
-    const annual = inp.dataset.plinv === "monthly" ? v * 12 : v;            // ₹ lakh a year
-    if (tab === "real-estate") {
-      const p = (appData.real_estate || []).find(x => String(x.id) === id);
-      if (p) p.annual_contribution = Math.round(annual * 100000);
-    } else {
-      const h = (appData.investments || []).find(x => String(x.id) === id);
-      if (h) h.annual_contribution_lakh = +annual.toFixed(4);
-    }
-    syncInvestmentBalancesFromHoldings();
-    saveAll();
-    renderPlannedInvestments();
-  }));
-  listEl.querySelectorAll("[data-plinv-edit]").forEach(b => b.addEventListener("click", () => openEditModal("investments", b.dataset.plinvEdit)));
-  listEl.querySelectorAll("[data-plinv-add]").forEach(b => b.addEventListener("click", () => openEditModal("investments", null, { category: b.dataset.plinvAdd, term: "Long Term" })));
 }
 
 function renderPlannedExpenses() {
@@ -5154,7 +5220,7 @@ function wireUI() {
   // + Add buttons (null-safe)
   const wire = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   wire("#btn-add-investment", () => openEditModal("investments", null));
-  wire("#btn-plinv-add", () => openEditModal("investments", null, { term: "Long Term" }));
+  wireInvestmentSearch();
   wire("#btn-add-savings", () => openEditModal("investments", null, { entity: "Savings Account", category: "Savings", term: "Short Term" }));
   wire("#btn-add-loan", () => openEditModal("loans", null));
   wire("#btn-add-property", () => openEditModal("real_estate", null));

@@ -60,7 +60,6 @@
       <a class="nav-item" data-tab="income"><span class="nav-icon">⇡</span><span>Income</span></a>
       <div class="nav-divider"></div>
       <a class="nav-item" data-tab="planned-expenses"><span class="nav-icon">⊕</span><span>Planned Expenses</span></a>
-      <a class="nav-item" data-tab="planned-investments"><span class="nav-icon">⇡</span><span>Planned Investments</span></a>
       <a class="nav-item" data-tab="expenses"><span class="nav-icon">≡</span><span>Expenses</span></a>
       <a class="nav-item" data-tab="planned"><span class="nav-icon">◇</span><span>Plan vs Actual</span></a>
       <a class="nav-item" data-tab="statements"><span class="nav-icon">↑</span><span>Statements</span></a>
@@ -295,7 +294,7 @@
       <div class="page-header">
         <div>
           <h1>Investments</h1>
-          <p class="page-sub">All holdings across asset classes</p>
+          <p class="page-sub">Every holding by category: what it is worth and what you add to it</p>
         </div>
         <div class="view-actions">
           <button class="btn ghost" id="btn-add-savings">+ Savings Account</button>
@@ -311,17 +310,22 @@
         <div class="summary"><span class="label">Realised Profit</span><span class="value" id="inv-realised">—</span></div>
         <div class="summary"><span class="label">Annual Contributions</span><span class="value" id="inv-annual-contrib">—</span></div>
       </div>
+      <div class="card" id="inv-groups-card">
+        <div class="card-head inv-head">
+          <h3>Holdings by category</h3>
+          <div class="inv-tools">
+            <input type="search" id="inv-search" placeholder="Search fund, account, notes…" aria-label="Search holdings" autocomplete="off">
+            <button class="btn btn-sm ghost" id="inv-expand-all" title="Open every category">Expand all</button>
+            <button class="btn btn-sm ghost" id="inv-collapse-all" title="Close every category">Collapse all</button>
+          </div>
+        </div>
+        <p class="muted small" id="inv-search-info" aria-live="polite"></p>
+        <div id="inv-groups"></div>
+        <p class="muted small" id="inv-return-defaults"></p>
+      </div>
       <div class="card">
         <div class="card-head"><h3>By Asset Class</h3></div>
         <canvas id="chart-inv-category"></canvas>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h3>Holdings</h3>
-          <span class="card-sub">Bank savings: use Category = Savings (current value = balance). Annual Contrib (L) = what you add this year. Each category's totals are below.</span>
-        </div>
-        <div class="table-scroll"><table id="tbl-investments" class="data-table"></table></div>
-        <p class="muted small" id="inv-return-defaults"></p>
       </div>
       <div class="card" id="inv-plan-card">
         <div class="card-head"><h3>Contributions &amp; returns by year</h3><span class="card-sub">Your holdings added up by category, as your plan uses them. ▶ changes a single year or sets a new amount from a year on.</span></div>
@@ -423,24 +427,6 @@
       <div class="card">
         <div class="card-head"><h3>Expense Items</h3><span class="card-sub">Monthly or annual, either one · YoY growth and start/end year · ▶ changes a single year or sets a new amount from a year on</span></div>
         <div id="planned-expenses-list"></div>
-      </div>
-    </section>
-
-    <!-- PLANNED INVESTMENTS: what goes into each category every year, like Planned Expenses -->
-    <section id="planned-investments" class="view">
-      <div class="page-header">
-        <div>
-          <h1>Planned Investments</h1>
-          <p class="page-sub">What you put into each investment category every year, from your holdings. Drives the Future tab and your FI numbers, like Planned Expenses.</p>
-        </div>
-        <div class="view-actions">
-          <button class="btn ghost" id="btn-plinv-add">+ Add Holding</button>
-        </div>
-      </div>
-      <div class="summary-row" id="planned-inv-summary"></div>
-      <div class="card">
-        <div class="card-head"><h3>By category</h3><span class="card-sub">Monthly or annual, either one · step-up and end year come from Settings → Investment categories · a “from next year” amount is set with ▶ on the Investments tab</span></div>
-        <div id="planned-investments-list"></div>
       </div>
     </section>
 
