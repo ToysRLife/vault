@@ -60,6 +60,7 @@
       <a class="nav-item" data-tab="income"><span class="nav-icon">⇡</span><span>Income</span></a>
       <div class="nav-divider"></div>
       <a class="nav-item" data-tab="planned-expenses"><span class="nav-icon">⊕</span><span>Planned Expenses</span></a>
+      <a class="nav-item" data-tab="planned-investments"><span class="nav-icon">⇡</span><span>Planned Investments</span></a>
       <a class="nav-item" data-tab="expenses"><span class="nav-icon">≡</span><span>Expenses</span></a>
       <a class="nav-item" data-tab="planned"><span class="nav-icon">◇</span><span>Plan vs Actual</span></a>
       <a class="nav-item" data-tab="statements"><span class="nav-icon">↑</span><span>Statements</span></a>
@@ -422,6 +423,24 @@
       <div class="card">
         <div class="card-head"><h3>Expense Items</h3><span class="card-sub">Monthly or annual, either one · YoY growth and start/end year · ▶ changes a single year or sets a new amount from a year on</span></div>
         <div id="planned-expenses-list"></div>
+      </div>
+    </section>
+
+    <!-- PLANNED INVESTMENTS: what goes into each category every year, like Planned Expenses -->
+    <section id="planned-investments" class="view">
+      <div class="page-header">
+        <div>
+          <h1>Planned Investments</h1>
+          <p class="page-sub">What you put into each investment category every year, from your holdings. Drives the Future tab and your FI numbers, like Planned Expenses.</p>
+        </div>
+        <div class="view-actions">
+          <button class="btn ghost" id="btn-plinv-add">+ Add Holding</button>
+        </div>
+      </div>
+      <div class="summary-row" id="planned-inv-summary"></div>
+      <div class="card">
+        <div class="card-head"><h3>By category</h3><span class="card-sub">Monthly or annual, either one · step-up and end year come from Settings → Investment categories · a “from next year” amount is set with ▶ on the Investments tab</span></div>
+        <div id="planned-investments-list"></div>
       </div>
     </section>
 

@@ -458,6 +458,7 @@ function renderTab(name) {
     case "statements": /* static */ break;
     case "income": renderIncome(); break;
     case "planned-expenses": renderPlannedExpenses(); break;
+    case "planned-investments": renderPlannedInvestments(); break;
     case "goals": renderGoals(); break;
     case "projections": renderProjections(); break;
     case "settings": updateStorageInfo(); renderInvestmentCategoriesEditor(); renderTaxonomyEditor(); break;
@@ -1946,6 +1947,92 @@ function applyStandardExpenseStructure() {
   saveAll();
   renderPlannedExpenses();
   toast(`Loaded ${STANDARD_EXPENSE_STRUCTURE.length} expense items across ${EXPENSE_CATEGORY_ORDER.length} categories. Edit amounts to match your situation.`);
+}
+
+/* -------- Planned Investments: each category's yearly contributions, with the holdings behind them -------- */
+function renderPlannedInvestments() {
+  const listEl = $("#planned-investments-list"), summaryEl = $("#planned-inv-summary");
+  if (!listEl || !summaryEl) return;
+  try { autoSyncSegmentBalances(); } catch (e) { console.warn("sync:", e); }
+  const y = new Date().getFullYear(), ny = y + 1;
+  const contribOf = (src, r) => src && src.tab === "real-estate" ? Number(r.annual_contribution || 0) : Number(r.annual_contribution_lakh || 0) * 100000;
+  const groups = (appData.projection_segments || []).filter(s => s.type === "investment").map(seg => {
+    const src = holdingSourceFor(seg);
+    const rows = src ? src.rows.filter(r => contribOf(src, r) > 0) : [];
+    const now = contribAtYear(seg, y), next = contribAtYear(seg, ny);
+    const fromHoldings = rows.reduce((t, r) => t + contribOf(src, r), 0);
+    return { seg, src, rows, now, next, fromHoldings, idle: src ? src.rows.length - rows.length : 0 };
+  }).filter(g => g.now > 0 || g.next > 0 || g.rows.length);
+  const totalNow = groups.reduce((t, g) => t + g.now, 0), totalNext = groups.reduce((t, g) => t + g.next, 0);
+  const holdingCount = groups.reduce((t, g) => t + g.rows.length, 0);
+  summaryEl.innerHTML = `
+    <div class="summary"><span class="label">Categories</span><span class="value">${groups.length}</span></div>
+    <div class="summary"><span class="label">Holdings putting money in</span><span class="value">${holdingCount}</span></div>
+    <div class="summary"><span class="label">Annual investment (${y})</span><span class="value">${fmtINR(totalNow)}</span></div>
+    <div class="summary"><span class="label">Monthly equivalent</span><span class="value">${fmtINR(totalNow / 12)}</span></div>
+    ${Math.abs(totalNext - totalNow) > 1 ? `<div class="summary"><span class="label">From ${ny}</span><span class="value">${fmtINR(totalNext / 12)} a month</span></div>` : ""}`;
+  if (!groups.length) {
+    listEl.innerHTML = `<div class="muted" style="padding:30px;text-align:center"><p>No yearly investments yet.</p>
+      <p class="small">Add an <b>Annual contribution</b> to a holding on the Investments tab (for example your SIP × 12), and it shows up here by category.</p></div>`;
+    return;
+  }
+  const stepOf = (g) => { const r = typeof carryRuleFor === "function" ? carryRuleFor(g.seg.id, ny) : null; return r && hasValue(r.growth_pct) ? Number(r.growth_pct) : Number(g.seg.yoy_growth_pct || 0); };
+  listEl.innerHTML = groups.map(g => {
+    const cat = categoryForSegment(g.seg);
+    const name = (cat && cat.name) || g.seg.name || "Investment";
+    const until = Number(g.seg.end_year) || null;
+    const meta = [`This year ${fmtINR(g.now)} · ${fmtINR(g.now / 12)} a month`];
+    if (Math.abs(g.next - g.now * (1 + Number(g.seg.yoy_growth_pct || 0) / 100)) > 100 && g.next !== g.now) meta.push(`From ${ny}: ${fmtINR(g.next)} a year (${fmtINR(g.next / 12)} a month)`);
+    meta.push(`step-up ${+stepOf(g).toFixed(2)}% a year`);
+    if (until) meta.push(`until ${until}`);
+    const editable = g.src && g.src.tab === "investments";
+    const other = g.now - g.fromHoldings;
+    return `
+      <div class="exp-group">
+        <div class="exp-group-head">
+          <h4>${escapeHtml(name)} <span class="exp-group-count">${g.rows.length}</span></h4>
+          <div class="exp-group-meta"><span class="muted small">${meta.map(escapeHtml).join(" · ")}</span>
+            ${editable ? `<button class="btn btn-sm" data-plinv-add="${escapeHtml(g.src.label || name)}">+ Add to ${escapeHtml(name)}</button>` : ""}</div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table plinv-table"><colgroup><col class="c-name"><col class="c-acct"><col class="c-num"><col class="c-num"><col class="c-share"><col class="c-notes"><col class="c-act"></colgroup>
+            <thead><tr><th>${g.src && g.src.tab === "real-estate" ? "Property" : "Holding"}</th><th>Account</th><th class="num">Monthly ₹L</th><th class="num">Annual ₹L</th><th class="num">Share</th><th>Notes</th><th></th></tr></thead>
+            <tbody>
+              ${g.rows.map(r => { const a = contribOf(g.src, r); return `
+                <tr data-plinv-id="${escapeHtml(String(r.id))}" data-plinv-tab="${escapeHtml(g.src.tab)}">
+                  <td class="plinv-name">${escapeHtml(r.entity || r.property || "")}</td>
+                  <td>${escapeHtml(r.owner || "")}</td>
+                  <td><input type="number" step="0.001" class="num" data-plinv="monthly" value="${toLakh(a / 12, 3)}"></td>
+                  <td><input type="number" step="0.01" class="num" data-plinv="annual" value="${toLakh(a)}"></td>
+                  <td class="num muted">${g.now > 0 ? Math.round(a / g.now * 100) + "%" : ""}</td>
+                  <td class="muted small plinv-notes">${escapeHtml(String(r.notes || "").replace(/\s*·\s*from .*$/i, "").slice(0, 60))}</td>
+                  <td class="actions">${editable ? `<button class="btn-mini" data-plinv-edit="${escapeHtml(String(r.id))}" title="Edit holding">✎</button>` : ""}</td>
+                </tr>`; }).join("")}
+              ${other > 1 ? `<tr class="plinv-other"><td class="plinv-name muted" colspan="2">Set on your plan, not on a holding</td><td class="num muted">${toLakh(other / 12, 3)}</td><td class="num muted">${toLakh(other)}</td><td class="num muted">${g.now > 0 ? Math.round(other / g.now * 100) + "%" : ""}</td><td class="muted small" colspan="2">Change it on the Investments tab (Contributions &amp; returns by year)</td></tr>` : ""}
+              <tr class="plinv-total"><td colspan="2"><b>Total</b>${g.idle > 0 ? ` <span class="muted small">· ${g.idle} other ${g.idle === 1 ? "holding gets" : "holdings get"} nothing new</span>` : ""}</td><td class="num"><b>${toLakh(g.now / 12, 3)}</b></td><td class="num"><b>${toLakh(g.now)}</b></td><td></td><td colspan="2"></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }).join("") + `<p class="muted small plinv-foot">Each holding's <b>Annual contribution</b> (Investments tab), added up by category the way your plan uses it. Change a monthly or annual amount here and it updates the holding. The step-up and the year contributions stop come from Settings → Investment categories; a different amount from ${ny} on is set with ▶ on the Investments tab, and then that amount is what your plan uses from ${ny}.</p>`;
+  // Editing an amount updates the holding (monthly × 12 = annual)
+  listEl.querySelectorAll("tr[data-plinv-id] input[data-plinv]").forEach(inp => inp.addEventListener("change", () => {
+    const tr = inp.closest("tr"), id = tr.dataset.plinvId, tab = tr.dataset.plinvTab;
+    const v = Math.max(0, Number(inp.value) || 0);
+    const annual = inp.dataset.plinv === "monthly" ? v * 12 : v;            // ₹ lakh a year
+    if (tab === "real-estate") {
+      const p = (appData.real_estate || []).find(x => String(x.id) === id);
+      if (p) p.annual_contribution = Math.round(annual * 100000);
+    } else {
+      const h = (appData.investments || []).find(x => String(x.id) === id);
+      if (h) h.annual_contribution_lakh = +annual.toFixed(4);
+    }
+    syncInvestmentBalancesFromHoldings();
+    saveAll();
+    renderPlannedInvestments();
+  }));
+  listEl.querySelectorAll("[data-plinv-edit]").forEach(b => b.addEventListener("click", () => openEditModal("investments", b.dataset.plinvEdit)));
+  listEl.querySelectorAll("[data-plinv-add]").forEach(b => b.addEventListener("click", () => openEditModal("investments", null, { category: b.dataset.plinvAdd, term: "Long Term" })));
 }
 
 function renderPlannedExpenses() {
@@ -5067,6 +5154,7 @@ function wireUI() {
   // + Add buttons (null-safe)
   const wire = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   wire("#btn-add-investment", () => openEditModal("investments", null));
+  wire("#btn-plinv-add", () => openEditModal("investments", null, { term: "Long Term" }));
   wire("#btn-add-savings", () => openEditModal("investments", null, { entity: "Savings Account", category: "Savings", term: "Short Term" }));
   wire("#btn-add-loan", () => openEditModal("loans", null));
   wire("#btn-add-property", () => openEditModal("real_estate", null));
