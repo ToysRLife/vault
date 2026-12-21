@@ -182,6 +182,23 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Investment Mix Simulator (Future tab)
+Split your monthly investing across your categories and see when you'd reach FI, or let Vault find the best split.
+- **Budget**: monthly amount, from which January, yearly step-up. It starts at what your plan puts in that year.
+- **Sliders** per category (the ones your plan puts money into, plus bonds; change them under *Categories and limits*). Moving one moves the others so the total stays the same. Limits start at gold ≤ 15% and bonds ≤ 25% of new money; set Retirement's minimum to the PF taken from your salary.
+- **Live results**:
+  - your FI year with expected returns;
+  - the first year with at least an **85% chance** of never running short (random markets, stopping then);
+  - **stable money** when you stop (years of expenses in low-swing money you can use, like FD and bonds);
+  - how much new money is guaranteed or locked until 60.
+- **Find the best mix** tries every split in 5–25% steps within your limits (about 10 seconds). It checks the most promising ones with random markets and picks the **earliest FI with at least an 85% chance and 3 years of expenses in stable money**. It also shows the **Fastest** and **Steadiest** splits and a chart of everything it tried, and tests whether moving new equity and gold money into stable options in the last years before FI raises the chance.
+- **Use this mix** writes "from this year on" amounts into your plan (you'll see them on the Investments tab), with **Undo**. Nothing changes until you press it.
+
+The Monte Carlo now moves categories partly together, as markets do: equity in step with the market, gold on its own. That makes the chance a little more realistic, so it can come out lower than before.
+
+## FI Rule of Thumb
+The FI card's details have a **withdrawal rate** and **years of expenses** setting, linked (4% = 25×, 3.5% = 28.6×, 3% = 33.3×). The rule-of-thumb figure (years × this year's expenses) is shown next to *FI Number Today* on the Future tab and the Dashboard. Your FI number itself still comes from the year-by-year plan.
+
 ## Road to FI (Dashboard)
 Under the FI numbers, the **Road to FI** chart shows, year by year (values at the end of each year):
 - **Money you can use** (green line), from your plan as entered;
