@@ -1427,7 +1427,8 @@ function renderDashboardFI(fi) {
     return;
   }
   set("#dash-fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
-  set("#dash-fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Needed to stop working now");
+  set("#dash-fi-number-meta", (fi.fiNumber == null ? "Not reachable with this plan" : "Needed to stop working now") +
+    (fi.expenseNow > 0 ? ` · ${fmtPctShort(fi.withdrawalPct)} rule: ${fmtINR(fi.ruleOfThumb)}` : ""));
   if (fi.stopAfter != null) {
     const n = fi.stopAfter - fi.start;
     set("#dash-years-to-fi", n === 0 ? "Now" : n + (n === 1 ? " more yr" : " more yrs"));
@@ -1469,7 +1470,8 @@ function renderFIPanel(fi) {
   setIf("#fi-sub", `Worked out from your Future tab, year by year, until ${fi.end}${ageP(fi.end)}${fi.tax && fi.tax.on ? ", after tax" : ", before tax"}`);
 
   setIf("#fi-number", fi.fiNumber == null ? "—" : fmtINR(fi.fiNumber));
-  setIf("#fi-number-meta", fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now");
+  setIf("#fi-number-meta", (fi.fiNumber == null ? "Not reachable with this plan" : "Money you can use, needed to stop working now") +
+    (fi.expenseNow > 0 ? ` · ${fmtPctShort(fi.withdrawalPct)} rule (${fmtMultiple(fi.multiple)}): ${fmtINR(fi.ruleOfThumb)}` : ""));
   const ft = fi.fiThen;
   setIf("#fi-number-then", ft ? fmtINR(ft.needed) : "—");
   setIf("#fi-number-then-meta", ft
@@ -1629,7 +1631,7 @@ function renderFIDetails(fi) {
       </ul>
       <p class="muted small">Gains are worked out from each holding's “Invested” amount (property: “Acquired cost”); a holding with none counts as bought at today's value. Income rows are taken as take-home pay. Rules as of Budget 2026; not tax advice.</p>` : ""}`;
     howHtml = `<p><b>The test.</b> Vault runs your Future tab one year at a time until ${fi.end}${ageP(fi.end)}. You're financially independent from the first year you could stop working, when ${work.length ? names(work) : "your work income"} and all investment contributions stop, and still pay every expense, every year, until then. Change ${fi.end} with “Years to project” on the Future tab.</p>
-      <p class="muted small">Before you stop, income left over after expenses and contributions${surplusRow ? ` (${fmtINR(surplusRow.income - surplusRow.expense - surplusRow.contrib)} in ${surplusRow.year})` : ""} is ${A.leftover === "savings" ? "added to your savings" : "treated as spent"}. For comparison, the quick rule of thumb (25 × this year's expenses) gives ${fmtINR(fi.ruleOfThumb)}. It ignores expenses that end, income that keeps coming and when PF/NPS unlocks, so the numbers above use your plan instead.</p>`;
+      <p class="muted small">Before you stop, income left over after expenses and contributions${surplusRow ? ` (${fmtINR(surplusRow.income - surplusRow.expense - surplusRow.contrib)} in ${surplusRow.year})` : ""} is ${A.leftover === "savings" ? "added to your savings" : "treated as spent"}. For comparison, the rule of thumb (${fmtMultiple(fi.multiple)} this year's expenses, a ${fmtPctShort(fi.withdrawalPct)} withdrawal rate) gives ${fmtINR(fi.ruleOfThumb)}. It ignores expenses that end, income that keeps coming and when PF/NPS unlocks, so the numbers above use your plan instead. Change the rate below.</p>`;
   }
   const maxYear = new Date().getFullYear();
   body.innerHTML = `
@@ -1645,6 +1647,13 @@ function renderFIDetails(fi) {
       <label class="field">Spend first, when income falls short
         <select id="fi-withdraw-order"><option value="proportional">A bit of everything (in proportion)</option><option value="fd_first">FD &amp; savings first</option><option value="equity_first">Equity first</option></select></label>
     </div>
+    <h4>Rule of thumb</h4>
+    <div class="fi-settings fi-swr-settings">
+      <label class="field">Withdrawal rate (% a year) <input type="number" id="fi-swr" min="1" max="20" step="0.1" value="${fiWithdrawalPct()}"></label>
+      <label class="field">Years of expenses (×) <input type="number" id="fi-swr-mult" min="5" max="100" step="0.5" value="${+(100 / fiWithdrawalPct()).toFixed(2)}"></label>
+      <div class="fi-swr-out" id="fi-swr-out">${fi && fi.expenseNow > 0 ? `${fmtMultiple(fi.multiple)} × ${fmtINR(fi.expenseNow)} a year = <b>${fmtINR(fi.ruleOfThumb)}</b>` : ""}</div>
+    </div>
+    <p class="muted small">One setting, two ways: taking out ${fmtPctShort(fiWithdrawalPct())} a year means you need ${fmtMultiple(100 / fiWithdrawalPct())} your yearly expenses (100 ÷ ${+fiWithdrawalPct().toFixed(2)}). The 4% rule comes from 30-year retirements; for an early retirement lasting 50 years or more, many people use 3–3.5%. Your FI number above still comes from your year-by-year plan; this is shown next to it to compare.</p>
     <div class="fi-settings fi-tax-settings">
       <label class="fi-inline"><input type="checkbox" id="fi-tax-on"> Include tax</label>
       <label class="fi-inline"><input type="checkbox" id="fi-tax-indexed"> Tax limits rise with inflation</label>
@@ -1657,6 +1666,16 @@ function renderFIDetails(fi) {
   if (lo) lo.value = A.leftover === "savings" ? "savings" : "spent";
   const txs = taxSettings();
   const setA = (patch) => { appData.assumptions = Object.assign({}, appData.assumptions, patch); saveAll(); renderAll(); };
+  // Withdrawal rate and years of expenses move together (rate = 100 ÷ years)
+  const swr = body.querySelector("#fi-swr"), swm = body.querySelector("#fi-swr-mult"), swo = body.querySelector("#fi-swr-out");
+  const showSwr = (pct) => { if (swo && fi && fi.expenseNow > 0) swo.innerHTML = `${fmtMultiple(100 / pct)} × ${fmtINR(fi.expenseNow)} a year = <b>${fmtINR(fi.expenseNow * 100 / pct)}</b>`; };
+  if (swr && swm) {
+    swr.addEventListener("input", () => { const v = Number(swr.value); if (v >= 1 && v <= 20) { swm.value = +(100 / v).toFixed(2); showSwr(v); } });
+    swm.addEventListener("input", () => { const m = Number(swm.value); if (m >= 5 && m <= 100) { swr.value = +(100 / m).toFixed(2); showSwr(100 / m); } });
+    const save = (pct) => { if (pct >= 1 && pct <= 20) setA({ fi_withdrawal_pct: +pct.toFixed(4) }); else toast("Use a withdrawal rate between 1% and 20%."); };
+    swr.addEventListener("change", () => save(Number(swr.value)));
+    swm.addEventListener("change", () => save(100 / Number(swm.value)));
+  }
   const wo = body.querySelector("#fi-withdraw-order"), ton = body.querySelector("#fi-tax-on"), tix = body.querySelector("#fi-tax-indexed"), twr = body.querySelector("#fi-tax-work-rate");
   if (wo) { wo.value = txs.order; wo.addEventListener("change", () => setA({ withdraw_order: wo.value })); }
   if (ton) { ton.checked = txs.on; ton.addEventListener("change", () => setA({ tax_on: ton.checked })); }
@@ -2276,6 +2295,7 @@ function renderProjections() {
   let fi = null;
   try { fi = fiAnalysis(); } catch (e) { console.warn("FI compute failed:", e); }
   renderFIPanel(fi);
+  if (window.VaultMix) { try { VaultMix.render(fi); } catch (e) { console.warn("Mix simulator", e); } }
 
   // Run projection (segment-driven, respects locked rows)
   const series = computeProjection();
@@ -2616,7 +2636,7 @@ function simulatePlan(opts = {}) {
       buckets.push({ seg: s, role: "property-keep", part: 1 - share, bal: bal * (1 - share) });
     } else buckets.push({ seg: s, role, part: 1, bal });
   });
-  buckets.forEach(b => { b.kind = taxKind(b); b.cost = taxOn ? startCost(b) : b.bal; });
+  buckets.forEach(b => { b.kind = taxKind(b); b.cost = taxOn ? startCost(b) : b.bal; b.stable = b.role === "liquid" && !!b.seg && mcVolatilityFor(b.seg) <= 0.05; });
   const extra = (role, name, ret) => {
     const b = { seg: null, name, role, part: 1, bal: 0, cost: 0, ret };
     b.kind = taxKind(b);
@@ -2806,6 +2826,7 @@ function simulatePlan(opts = {}) {
       year, age: ageIn(year), working, retired, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover,
       total, usable: use, locked: total - use, tax, gainsTax, incomeTax, taxTotal,
       retirement: sumRole("retirement"), annuity: sumRole("annuity"), propertyKeep: sumRole("property-keep"),
+      stable: buckets.filter(b => b.stable).reduce((t, b) => t + b.bal, 0),
       override: ov || null, startUsable
     });
   }
@@ -2836,6 +2857,13 @@ function computeProjection() {
 }
 
 // Financial independence, worked out from the plan above
+// The rule of thumb: take out this % a year, so you need 100 ÷ % years of expenses (4% = 25×). Your setting, default 4%.
+function fiWithdrawalPct() {
+  const v = Number((appData.assumptions || {}).fi_withdrawal_pct);
+  return v >= 1 && v <= 20 ? v : 4;
+}
+const fmtMultiple = (m) => (+Number(m).toFixed(1)) + "×";
+const fmtPctShort = (p) => (+Number(p).toFixed(2)) + "%";
 function fiAnalysis() {
   const A = appData.assumptions || {};
   const start = new Date().getFullYear();
@@ -2892,7 +2920,7 @@ function fiAnalysis() {
     start, end, plan, planShort, lastWork, stopAfter, fiNumber, usableNow, tax: tx, fiThen,
     taxPlanTotal: plan[plan.length - 1].taxTotal, taxFirstFreeYear: firstFree ? firstFree.tax : null,
     coverage: fiNumber > 0 ? usableNow / fiNumber * 100 : (fiNumber === 0 ? 100 : 0),
-    ruleOfThumb: expenseNow * 25, expenseNow,
+    ruleOfThumb: expenseNow * 100 / fiWithdrawalPct(), expenseNow, withdrawalPct: fiWithdrawalPct(), multiple: 100 / fiWithdrawalPct(),
     unlockYear: retirementUnlockYear(), annuityPct: annuityShare() * 100,
     propertyShare: sellablePropertyShare(), loansCleared: loansWithoutEmiRow()
   };
@@ -3948,7 +3976,36 @@ const MC_VOLATILITY = {
   savings:      0.005,
   cash:         0.005
 };
+const mcVolCache = new Map();
 function getMCVolatility(name) {
+  const key = String(name || "");
+  if (mcVolCache.has(key)) return mcVolCache.get(key);
+  const v = getMCVolatilityUncached(name);
+  mcVolCache.set(key, v);
+  return v;
+}
+// How strongly a category moves with the market (1 = in step, 0 = on its own): equity most, gold hardly at all
+function mcCorrelationFor(seg) {
+  const cc = customCategoryOf(seg);
+  if (cc) return { equity: 0.9, gains: 0.2, interest: 0.1, free: 0.05 }[INV_TAX_KINDS.includes(cc.tax) ? cc.tax : "interest"];
+  const n = String(seg.name || "").toLowerCase();
+  if (/equity|stock|mutual|business/.test(n)) return 0.9;
+  if (/nps|retirement|\bpf\b|provident/.test(n)) return 0.5;
+  if (/real estate|property/.test(n)) return 0.3;
+  if (/bond/.test(n)) return 0.2;
+  if (/gold|silver/.test(n)) return 0;
+  return 0.1;
+}
+// A random-return function for one simulated future: each year one shared "market" draw plus each category's own
+function mcRandomReturn() {
+  const yearZ = {};
+  return (seg, year) => {
+    const z = yearZ[year] != null ? yearZ[year] : (yearZ[year] = randNormal());
+    const r = mcCorrelationFor(seg);
+    return returnAtYear(seg, year) + mcVolatilityFor(seg) * (r * z + Math.sqrt(1 - r * r) * randNormal());
+  };
+}
+function getMCVolatilityUncached(name) {
   const n = (name || "").toLowerCase();
   // longest-match wins
   const keys = Object.keys(MC_VOLATILITY).sort((a, b) => b.length - a.length);
@@ -3972,7 +4029,7 @@ function runMonteCarlo(numSims = 200) {
   const allPaths = [], usablePaths = [], shortYears = [];
   let alivePaths = 0;
   for (let sim = 0; sim < numSims; sim++) {
-    const rows = simulatePlan({ payOffLoans: true, randomReturn: (seg, year) => returnAtYear(seg, year) + mcVolatilityFor(seg) * randNormal() });
+    const rows = simulatePlan({ payOffLoans: true, randomReturn: mcRandomReturn() });
     allPaths.push(rows.map(r => Math.max(0, r.total)));
     usablePaths.push(rows.map(r => r.usable));
     const short = rows.find(r => r.unpaid > 0);
