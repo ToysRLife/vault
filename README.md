@@ -182,13 +182,14 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
-## Planned Investments
-A page next to **Planned Expenses** that shows what you put into each investment category every year, laid out the same way:
-- **Totals**: categories, holdings putting money in, this year's annual investment and its monthly equivalent, and the monthly amount from next year if your plan changes then.
-- **One group per category** (Equity, Retirement, FD, Gold…): this year's amount, any "from next year" amount, step-up and end year, and a **+ Add to …** button for a new holding there.
-- **Under each group**, the holdings that put money in, with account, monthly and annual amount (edit either; it updates the holding's *Annual contribution*), share of the category and notes. An amount set on your plan without a holding shows as its own row, and the group says how many other holdings get nothing new.
+## Investments tab
+Every holding, grouped by category (Equity, FD, Gold, Savings, Retirement, your own categories, then Other):
+- **Category header**: what the category is worth, how much went in, the gain, its share of the total, and what you add to it each month and year (plus any different amount from next year, the step-up and the end year). **+ Add to …** starts a new holding in that category.
+- **Open or close a category** by clicking its name; **Expand all** and **Collapse all** do every category at once. The header figures stay visible when a category is closed.
+- **Search** by fund name, account (Self, HUF), category, term or anything in the notes, such as an ISIN. Several words must all match. Categories with no match hide, closed ones that match open, and a line shows how many holdings match, what they're worth and what they add a month. Esc clears it.
+- **Each holding**: account, invested, current value, gain, Return % (grey = the category's default from Settings), and **Monthly / Annual** amounts you can change right there (Monthly × 12 = the holding's Annual contribution, which your plan uses). ✎ edits the holding and 🗑 deletes it.
 
-It's the same data as the Investments tab and the Future tab, so totals always match. Step-up and end year come from Settings → Investment categories; a different amount from next year on is set with ▶ on the Investments tab.
+The By Asset Class chart and *Contributions & returns by year* (▶ for a different amount in one year or from a year on) are below.
 
 ## Investment Mix Simulator (Future tab)
 Split your monthly investing across your categories and see when you'd reach FI, or let Vault find the best split.
