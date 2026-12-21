@@ -724,6 +724,7 @@ function renderDashboard() {
   vEl.className = "kpi-value " + (variance > 0 ? "text-danger" : "text-success");
 
   renderDashboardFI(fi);
+  renderFIRoad(fi);
   // Gold, silver and mutual funds at today's price (one row on the Dashboard)
   if (typeof renderGoldCard === "function") renderGoldCard();
   if (typeof renderSilverCard === "function") renderSilverCard();
@@ -1275,6 +1276,146 @@ function classifyLiquidity(name) {
 }
 
 /* -------------------- FI key numbers on the Dashboard (the full card is on the Future tab) -------------------- */
+/* -------- Road to FI (Dashboard): money you can use vs what you'd need to stop, and yearly contributions -------- */
+// For each year: what you'd have at its end (your plan as entered) and what you'd need then to stop working after it
+// (the same test as "FI Number Then"). Cached until your plan changes.
+let fiRoadCache = { key: "", value: null };
+function fiRoad(fi) {
+  const start = fi.start, last = Math.min(fi.lastWork, fi.end - 1);
+  const key = JSON.stringify([appData.projection_segments, appData.projection_segment_yearly, appData.assumptions, appData.loans, appData.real_estate, start]);
+  if (fiRoadCache.key === key && fiRoadCache.value) return fiRoadCache.value;
+  const free = fi.stopAfter != null ? fi.stopAfter : last;
+  const lastYear = Math.min(fi.end - 1, start + 15, Math.max(last + 2, free + 4));
+  const rows = fi.plan.filter(r => r.year <= lastYear);
+  const needed = rows.map(r => {
+    if (r.year > last) return null;                       // you've stopped by then anyway
+    if (fi.fiThen && r.year === fi.fiThen.year) return fi.fiThen.needed;
+    const ok = (T) => !simulatePlan({ payOffLoans: true, stopAfter: r.year, usableTargetAt: { year: r.year, amount: T } }).some(x => x.unpaid > 0);
+    if (ok(0)) return 0;
+    let lo = 0, hi = Math.max(r.usable, 1e6);
+    while (!ok(hi) && hi < 1e12) hi *= 2;
+    if (hi >= 1e12) return null;
+    for (let k = 0; k < 40 && hi - lo > 5000; k++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m; }
+    return Math.ceil(hi / 1000) * 1000;
+  });
+  const contrib = (appData.projection_segments || []).filter(s => s.type === "investment")
+    .map(s => ({ name: s.name || "Investment", data: rows.map(r => (r.year <= last ? Math.round(contribAtYear(s, r.year)) : 0)) }))
+    .filter(c => c.data.some(v => v > 0));
+  const value = { years: rows.map(r => r.year), usable: rows.map(r => r.usable), needed, contrib, last };
+  fiRoadCache = { key, value };
+  return value;
+}
+function fiRoadColor(name, i) {
+  if (/\bequity\b|mutual|stock/i.test(name)) return "#8b5cf6";
+  if (RETIREMENT_SEG_RE.test(name)) return "#06b6d4";
+  if (/gold|silver/i.test(name)) return "#fbbf24";
+  if (/bond/i.test(name)) return "#ec4899";
+  if (/\bfd\b|fixed|deposit|debt/i.test(name)) return "#fb923c";
+  if (REAL_ESTATE_SEG_PATTERN.test(name)) return "#84cc16";
+  return ["#38bdf8", "#f43f5e", "#a78bfa", "#22d3ee", "#facc15", "#94a3b8"][i % 6];
+}
+function renderFIRoad(fi) {
+  const card = $("#fi-road-card");
+  if (!card) return;
+  let road = null;
+  try { road = fi && fi.plan && fi.plan.length ? fiRoad(fi) : null; } catch (e) { console.warn("Road to FI", e); }
+  if (!road || !road.years.length || !(road.contrib.length || road.usable.some(v => v > 0))) { card.hidden = true; return; }
+  card.hidden = false;
+  const tc = themeColors();
+  const fiIdx = fi.stopAfter != null ? road.years.indexOf(fi.stopAfter) : -1;
+  const freeYear = fi.stopAfter != null ? fi.stopAfter + 1 : null;
+  const age = freeYear != null ? ageIn(freeYear) : null;
+  const cats = road.contrib.map((c, i) => ({ name: c.name, data: c.data, color: fiRoadColor(c.name, i), total: c.data.reduce((t, v) => t + v, 0) }));
+  const totalIn = cats.reduce((t, c) => t + c.total, 0);
+  const firstYr = road.years[0];
+  const lastIn = road.years.filter((y, i) => cats.some(c => c.data[i] > 0)).pop();
+  const yearTotals = road.years.map((y, i) => cats.reduce((t, c) => t + c.data[i], 0));
+
+  // Key numbers above the chart
+  const statsEl = $("#fi-road-stats");
+  if (statsEl) {
+    const atFree = fi.fiThen;
+    statsEl.innerHTML = `
+      <div class="summary"><span class="label">Free to stop from</span><span class="value">${freeYear != null ? freeYear : "Not yet"}</span><span class="meta">${freeYear != null ? (age != null ? "Age " + age + " · " : "") + "after working through " + fi.stopAfter : "See why on the Future tab"}</span></div>
+      <div class="summary"><span class="label">${atFree ? "At the end of " + atFree.year : "Needed to stop now"}</span><span class="value">${atFree ? fmtINR(atFree.have) : (fi.fiNumber != null ? fmtINR(fi.fiNumber) : "—")}</span><span class="meta">${atFree ? "you'd have · " + fmtINR(atFree.needed) + " needed" : "money you can use"}</span></div>
+      <div class="summary"><span class="label">You'll put in</span><span class="value">${totalIn > 0 ? fmtINR(totalIn) : "—"}</span><span class="meta">${totalIn > 0 ? firstYr + (lastIn && lastIn !== firstYr ? "–" + lastIn : "") + " · " + fmtINR(yearTotals[0]) + " this year" : "No yearly contributions in your plan"}</span></div>`;
+  }
+  // Legend: the two lines, then each category with what it gets in total
+  const legendEl = $("#fi-road-legend");
+  if (legendEl) {
+    legendEl.innerHTML = `
+      <span class="fr-key"><i class="fr-line" style="background:#10d9a3"></i>Money you can use</span>
+      <span class="fr-key"><i class="fr-line fr-dash" style="color:#f43f5e"></i>Needed to stop that year</span>
+      ${cats.map(c => `<span class="fr-key"><i class="fr-dot" style="background:${c.color}"></i>${escapeHtml(c.name)} <b>${fmtINR(c.total)}</b></span>`).join("")}`;
+  }
+  const note = $("#fi-road-note");
+  if (note) note.textContent = (freeYear != null
+    ? `The lines meet at the end of ${fi.stopAfter}: from ${freeYear} your money would last without work income. `
+    : "Your money doesn't catch up with what you'd need yet. ") + `Bars are what your plan puts into each category each year while you work (right-hand scale). Values are at the end of each year.`;
+
+  const marker = {
+    id: "fiRoadMarker",
+    afterDatasetsDraw(chart) {
+      if (fiIdx < 0) return;
+      const x = chart.scales.x.getPixelForValue(fiIdx);
+      const y = chart.scales.y.getPixelForValue(road.usable[fiIdx]);
+      const { top, bottom, left, right } = chart.chartArea;
+      const c = chart.ctx;
+      c.save();
+      c.strokeStyle = "#10d9a3"; c.lineWidth = 1.5; c.setLineDash([5, 4]);
+      c.beginPath(); c.moveTo(x, top + 26); c.lineTo(x, bottom); c.stroke();
+      c.setLineDash([]);
+      c.fillStyle = "#10d9a3"; c.strokeStyle = tc.tooltipBg; c.lineWidth = 3;
+      c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill(); c.stroke();
+      const label = `FI · free from ${freeYear}${age != null ? ` · age ${age}` : ""}`;
+      c.font = "700 11px Inter, system-ui, sans-serif";
+      const w = c.measureText(label).width + 14, h = 22;
+      const bx = Math.min(Math.max(x - w / 2, left), right - w);
+      c.fillStyle = "#10d9a3";
+      if (c.roundRect) { c.beginPath(); c.roundRect(bx, top + 2, w, h, 7); c.fill(); } else c.fillRect(bx, top + 2, w, h);
+      c.fillStyle = "#06281f"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(label, bx + w / 2, top + 2 + h / 2);
+      c.restore();
+    }
+  };
+  const maxBar = Math.max(1, ...yearTotals);
+  // Short axis labels: ₹8 Cr, ₹50 L
+  const axisINR = (v) => { const n = Number(v) || 0; if (n >= 1e7) return "₹" + (+(n / 1e7).toFixed(2)) + " Cr"; if (n >= 1e5) return "₹" + (+(n / 1e5).toFixed(1)) + " L"; return n ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0"; };
+  const lineMax = Math.max(1, ...road.usable, ...road.needed.filter(v => v != null));
+  makeChart("chart-fi-road", "bar", {
+    labels: road.years.map(String),
+    datasets: [
+      { type: "line", label: "Money you can use", data: road.usable, yAxisID: "y", order: 0, borderColor: "#10d9a3", backgroundColor: "#10d9a3",
+        fill: false, tension: 0.3, borderWidth: 3, pointRadius: 0, pointHoverRadius: 5 },
+      { type: "line", label: "Needed to stop that year", data: road.needed, yAxisID: "y", order: 0, borderColor: "#f43f5e", backgroundColor: "transparent",
+        borderDash: [6, 5], fill: false, tension: 0.3, borderWidth: 2.5, pointRadius: 3, pointBackgroundColor: "#f43f5e", pointHoverRadius: 5, spanGaps: false }
+    ].concat(cats.map(c => ({ type: "bar", label: c.name, data: c.data, yAxisID: "y2", stack: "in", order: 1, backgroundColor: c.color + "cc",
+      hoverBackgroundColor: c.color, borderRadius: 4, barPercentage: 0.62, categoryPercentage: 0.8 })))
+  }, {
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: tc.tooltipBg, borderColor: tc.tooltipBorder, borderWidth: 1, titleColor: tc.text, bodyColor: tc.text, footerColor: tc.text,
+        padding: 12, cornerRadius: 8, boxPadding: 6, titleFont: { size: 12, weight: "700", family: "Inter" }, bodyFont: { size: 12, family: "Inter" },
+        filter: (item) => item.raw != null && !(item.dataset.type === "bar" && !item.raw),
+        callbacks: {
+          title: (items) => items.length ? `End of ${items[0].label}` : "",
+          label: (ctx) => ` ${ctx.dataset.label}: ${fmtINR(ctx.raw)}`,
+          footer: (items) => { const i = items.length ? items[0].dataIndex : -1; return i >= 0 && yearTotals[i] > 0 ? `Put in this year: ${fmtINR(yearTotals[i])}` : ""; }
+        }
+      }
+    },
+    scales: {
+      x: { stacked: true, ticks: { color: tc.textDim, font: { size: 10, family: "Inter" }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
+      y: { position: "left", min: 0, suggestedMax: lineMax * 1.08, ticks: { color: tc.textDim, font: { size: 10, family: "Inter" }, callback: (v) => axisINR(v), maxTicksLimit: 6 },
+        grid: { color: tc.grid }, title: { display: true, text: "Money", color: tc.textDim, font: { size: 10, family: "Inter" } } },
+      y2: { position: "right", stacked: true, min: 0, max: maxBar * 2.6, ticks: { color: tc.textDim, font: { size: 10, family: "Inter" }, callback: (v) => (v <= maxBar * 1.05 ? axisINR(v) : ""), maxTicksLimit: 6 },
+        grid: { display: false }, title: { display: true, text: "Put in each year", color: tc.textDim, font: { size: 10, family: "Inter" } } }
+    }
+  }, [marker]);
+}
+
 function renderDashboardFI(fi) {
   const set = (sel, t) => { const el = $(sel); if (el) el.textContent = t; };
   const ageP = (y) => (ageIn(y) == null ? "" : `Age ${ageIn(y)}`);
