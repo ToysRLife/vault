@@ -29,6 +29,7 @@ const SEED_FILES = {
   goals: "data/goals.csv",
   family: "data/family.csv",
   policies: "data/policies.csv",
+  family_goals: "data/family_goals.csv",
   income_received: "data/income_received.csv"
 };
 
@@ -119,6 +120,7 @@ const appData = {
   nw_snapshots: [],
   family: [],            // the people in your family (Family & cover tab, js/family.js)
   policies: [],          // health, term, accident, disability, critical illness policies
+  family_goals: [],      // college, weddings, car, renovation, parents' health… paid by your plan (Goals tab, js/goals.js)
   income_received: [],   // money that actually came in (logged from Simple mode or the Income tab)
   activity_log: [],      // Simple mode's "What happened lately" list (kept in the browser, not exported)
   gold_rate: {},         // today's gold price + your own rate / import duty (js/gold.js); silver and fund NAVs (js/markets.js)
@@ -316,7 +318,8 @@ const CSV_SCHEMAS = {
   nw_snapshots: ["id","date","net_worth","total_assets","total_liabilities","notes"],
   income_received: ["id","date","source","amount","account","notes"],
   family: ["id","name","relation","birth_year","earns","earns_until","income_ids","taxpayer","notes"],
-  policies: ["id","type","plan_type","name","insurer","cover_lakh","deductible_lakh","members","premium","premium_growth_pct","renewal_month","start_year","end_year","in_plan","after_work_premium","nominee","plan_category","notes"]
+  policies: ["id","type","plan_type","name","insurer","cover_lakh","deductible_lakh","members","premium","premium_growth_pct","renewal_month","start_year","end_year","in_plan","after_work_premium","nominee","plan_category","notes"],
+  family_goals: ["id","kind","name","member_id","birth_year","start_age","years","first_year","every_years","last_year","last_age","cost_lakh","inflation_pct","resale_pct","in_plan","plan_category","notes"]
 };
 
 function exportTable(name) {
@@ -354,7 +357,8 @@ function coerceNumeric(name, rows) {
     nw_snapshots: ["net_worth","total_assets","total_liabilities"],
     income_received: ["amount"],
     family: ["birth_year","earns_until"],
-    policies: ["cover_lakh","deductible_lakh","premium","premium_growth_pct","renewal_month","start_year","end_year","after_work_premium"]
+    policies: ["cover_lakh","deductible_lakh","premium","premium_growth_pct","renewal_month","start_year","end_year","after_work_premium"],
+    family_goals: ["birth_year","start_age","years","first_year","every_years","last_year","last_age","cost_lakh","inflation_pct","resale_pct"]
   }[name] || [];
   rows.forEach(r => {
     numFields.forEach(f => {
@@ -467,7 +471,7 @@ function renderTab(name) {
     case "statements": /* static */ break;
     case "income": renderIncome(); break;
     case "planned-expenses": renderPlannedExpenses(); break;
-    case "goals": renderGoals(); break;
+    case "goals": if (window.VaultGoals) VaultGoals.render(); renderGoals(); break;
     case "family": if (window.VaultFamily) VaultFamily.render(); break;
     case "projections": renderProjections(); break;
     case "settings": updateStorageInfo(); renderInvestmentCategoriesEditor(); renderTaxonomyEditor(); break;
@@ -660,6 +664,7 @@ function plannedMonthly() {
 function autoSyncSegmentBalances() {
   try { syncInvestmentBalancesFromHoldings(false); } catch (e) { console.warn("autoSync failed:", e); }
   try { if (window.VaultFamily) VaultFamily.syncPolicySegments(); } catch (e) { console.warn("Policy rows", e); }
+  try { if (window.VaultGoals) VaultGoals.syncGoalSegments(); } catch (e) { console.warn("Goal rows", e); }
 }
 
 function isAppDataEmpty() {
@@ -1969,7 +1974,7 @@ function renderCashFlowList(type, listEl, summaryEl, opts = {}) {
           <th></th>
         </tr></thead>
         <tbody>
-          ${segs.map(s => isPolicySeg(s) ? policySegRow(s) : `
+          ${segs.map(s => isDerivedSeg(s) ? derivedSegRow(s) : `
             <tr data-seg-id="${s.id}" class="seg-base-row">
               <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
               <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
@@ -2166,8 +2171,12 @@ function renderPlannedExpenses() {
         <div class="exp-group-head">
           <h4>${escapeHtml(cat)} <span class="exp-group-count">${items.length}</span></h4>
           <div class="exp-group-meta">
-            <span class="muted small">Annual ${fmtINR(catTotal)} · Monthly ${fmtINR(catTotal / 12)}</span>
-            ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change on Family &amp; cover</a>` : `<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>`}
+            <span class="muted small">${(() => {
+              const gRows = items.filter(isGoalSeg).sort((a, b) => Number(a.start_year) - Number(b.start_year)), ng = gRows[0];
+              const goalTxt = ng ? `goals: next ${fmtINR(Number(ng.annual_amount) || 0)} in ${escapeHtml(String(ng.start_year))}` : "";
+              return catTotal > 0 || !ng ? `Annual ${fmtINR(catTotal)} · Monthly ${fmtINR(catTotal / 12)}${goalTxt ? ` · ${goalTxt}` : ""}` : goalTxt.charAt(0).toUpperCase() + goalTxt.slice(1);
+            })()}</span>
+            ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change on Family &amp; cover</a>` : items.every(isGoalSeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-goals>Change on Goals</a>` : `<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>`}
           </div>
         </div>
         ${items.some(isPolicySeg) ? policyOverlapNote() : ""}
@@ -2184,7 +2193,7 @@ function renderPlannedExpenses() {
               <th></th>
             </tr></thead>
             <tbody>
-              ${items.map(s => isPolicySeg(s) ? policySegRow(s) : `
+              ${items.map(s => isDerivedSeg(s) ? derivedSegRow(s) : `
                 <tr data-seg-id="${s.id}" class="seg-base-row">
                   <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
                   <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
@@ -2326,8 +2335,8 @@ function renderGoals() {
   if (goals.length === 0) {
     summary.innerHTML = '';
     list.innerHTML = `
-      <div class="card" style="text-align:center;padding:40px">
-        <p class="muted">No goals yet. Click <b>+ Add Goal</b> to define your first milestone (retirement, education, home, travel, etc.).</p>
+      <div style="padding:6px 2px">
+        <p class="muted">Saving towards something in its own pot of money? Add a savings goal to track it. Savings goals aren't counted as expenses in your plan; family goals above are.</p>
       </div>
     `;
     return;
@@ -2570,6 +2579,7 @@ function plannedAmount(seg, year) {
 function effectiveAnnual(seg) {
   // Your own health cover "after work" (Family & cover) costs nothing today: simulatePlan adds it once work stops
   if (seg.contrib_source === "policies-after-work") return 0;
+  if (seg.contrib_source === "goals") return 0;   // one-off family goals aren't a yearly amount: goalAmountAt gives each year's cost
   // Monthly takes precedence if non-zero; else use annual_amount.
   // (After auto-sync in the editor, both should agree anyway.)
   const monthly = Number(seg.monthly_amount || 0);
@@ -2580,6 +2590,7 @@ function effectiveAnnual(seg) {
 const toLakh = (rupees, decimals = 2) => (Number(rupees || 0) / 100000).toFixed(decimals);
 const fromLakh = (lakhs) => Number(lakhs || 0) * 100000;
 function contribAtYear(seg, year) {
+  if (seg.contrib_source === "goals") return goalAmountAt(seg, year);
   if (seg.contrib_source === "policies-after-work" && year <= lastWorkYear()) return 0;   // own health cover once work stops
   const sy = Number(seg.start_year) || 0;
   const ey = Number(seg.end_year) || 9999;
@@ -2590,6 +2601,14 @@ function contribAtYear(seg, year) {
     return Number(ov.annual_amount);
   }
   return plannedAmount(seg, year);
+}
+// A family goal (Goals tab): its first-year cost, rising each year, in the years it happens (once, every year, or every N years)
+function goalAmountAt(seg, year) {
+  const sy = Number(seg.start_year) || 0, ey = Number(seg.end_year) || sy, every = Number(seg.every_years) || 0;
+  if (year < sy || year > ey) return 0;
+  if (every === 0 && year !== sy) return 0;
+  if (every > 1 && (year - sy) % every !== 0) return 0;
+  return Number(seg.annual_amount || 0) * Math.pow(1 + Number(seg.yoy_growth_pct || 0) / 100, year - sy);
 }
 function returnAtYear(seg, year) {
   const ov = findYearlyOverride(seg.id, year);
@@ -3342,19 +3361,26 @@ function policyOverlapNote() {
 }
 // Rows made from your insurance policies (Family & cover): shown, not edited here
 function isPolicySeg(s) { return /^policies/.test(String(s.contrib_source || "")); }
-function policySegRow(s) {
-  const after = s.contrib_source === "policies-after-work";
-  return `<tr data-seg-id="${escapeHtml(String(s.id))}" class="seg-base-row policy-seg-row">
-    <td class="name-cell policy-seg-cell"><span class="policy-seg-name">${escapeHtml(s.name || "")}</span> <a href="#" class="rule-tag" data-goto-family title="Change it on the Family &amp; cover tab">from your policies</a><span class="policy-seg-sub">${escapeHtml(s.notes || "")}</span></td>
-    <td class="num">${toLakh(s.monthly_amount, 3)}</td><td class="num">${toLakh(s.annual_amount)}</td><td class="num">${Number(s.yoy_growth_pct || 0)}</td>
+function isGoalSeg(s) { return String(s.contrib_source || "") === "goals"; }
+function isDerivedSeg(s) { return isPolicySeg(s) || isGoalSeg(s); }
+// Rows made from your policies (Family & cover) or your family goals (Goals tab): shown, not edited here
+function derivedSegRow(s) {
+  const after = s.contrib_source === "policies-after-work", goal = isGoalSeg(s);
+  const tag = goal ? `<a href="#" class="rule-tag" data-goto-goals title="Change it on the Goals tab">from your goals</a>` : `<a href="#" class="rule-tag" data-goto-family title="Change it on the Family &amp; cover tab">from your policies</a>`;
+  const every = Number(s.every_years) || 0;
+  return `<tr data-seg-id="${escapeHtml(String(s.id))}" class="seg-base-row policy-seg-row${goal ? " goal-seg-row" : " pol-seg-row"}">
+    <td class="name-cell policy-seg-cell"><span class="policy-seg-name">${escapeHtml(s.name || "")}</span> ${tag}<span class="policy-seg-sub">${escapeHtml(s.notes || "")}</span></td>
+    <td class="num">${goal ? `<span class="muted">—</span>` : toLakh(s.monthly_amount, 3)}</td>
+    <td class="num">${toLakh(s.annual_amount)}${goal ? `<span class="policy-seg-sub">in ${escapeHtml(String(s.start_year))}${every === 1 ? ", then yearly" : every > 1 ? `, then every ${every} yrs` : ""}</span>` : ""}</td>
+    <td class="num">${Number(s.yoy_growth_pct || 0)}</td>
     <td class="num">${after ? "after work" : (s.start_year || "")}</td><td class="num">${s.end_year || ""}</td>
-    <td class="muted small">From Family &amp; cover</td><td></td></tr>`;
+    <td class="muted small">${goal ? "From Goals" : "From Family &amp; cover"}</td><td></td></tr>`;
 }
 document.addEventListener("click", (e) => {
-  const a = e.target.closest && e.target.closest("[data-goto-family]");
+  const a = e.target.closest && e.target.closest("[data-goto-family], [data-goto-goals]");
   if (!a) return;
   e.preventDefault();
-  const nav = document.querySelector('.nav-item[data-tab="family"]');
+  const nav = document.querySelector(`.nav-item[data-tab="${a.hasAttribute("data-goto-goals") ? "goals" : "family"}"]`);
   if (nav) nav.click();
 });
 function ownAmountsTag(s) {

@@ -105,6 +105,13 @@ window.EMBEDDED_SEED = {
 3,health,super_topup,Super top-up,Sample Insurer,50,10,"1,2,3,4",8500,10,6,2022,,true,,Asha,Sample
 4,term,,Term plan,Sample Life,150,,1,18000,0,3,2019,2049,false,,Asha,Sample - premium is in Insurance Premiums
 5,accident,,Personal accident cover,Sample Insurer,50,,1,2400,0,8,2023,,false,,Asha,Sample`,
+  family_goals: `id,kind,name,member_id,birth_year,start_age,years,first_year,every_years,last_year,last_age,cost_lakh,inflation_pct,resale_pct,in_plan,plan_category,notes
+1,college,,3,,18,4,,,,,6,8,,true,,Sample
+2,college,,4,,18,4,,,,,6,8,,true,,Sample
+3,wedding,,3,,27,,,,,,20,6,,true,,Sample
+4,car,,,,,,2028,10,,75,10,5,25,true,,Sample
+5,renovation,,,,,,2030,12,,,8,6,,true,,Sample
+6,parents,,5,,,,2027,3,,90,2,8,,true,,Sample`,
   goals: `id,name,target_year,target_amount,current_allocation,monthly_contribution,expected_return_pct,priority,linked_segment,notes
 1,Retirement Corpus,2050,50000000,2000000,50000,8,high,Retirement (PF + NPS),Sample - target 25x annual expense
 2,Child Education,2040,5000000,500000,15000,8,high,FD / Fixed Income,Sample - SSY + dedicated SIP

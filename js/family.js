@@ -15,7 +15,7 @@
   const TYPES = { health: "Health", term: "Term life", accident: "Personal accident", disability: "Disability income", critical: "Critical illness" };
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // Premium rows go into one of your own Planned Expenses categories: the one picked on the policy, else your "Insurance" category
-  const expCats = () => [...new Set((appData.projection_segments || []).filter((s) => s.type === "expense" && !/^policies/.test(String(s.contrib_source || ""))).map((s) => String(s.category || "").trim()).filter(Boolean))];
+  const expCats = () => [...new Set((appData.projection_segments || []).filter((s) => s.type === "expense" && !/^(policies|goals)/.test(String(s.contrib_source || ""))).map((s) => String(s.category || "").trim()).filter(Boolean))];
   function defaultCat(p) {
     const cats = expCats(), find = (re) => cats.find((c) => re.test(c));
     return find(/insur/i) || (p.type === "health" && find(/^health/i)) || "Insurance";
@@ -79,7 +79,7 @@
   /* ---------- counted twice? ---------- */
   // A premium added to your plan here may already be inside a line you made yourself (e.g. "Life Term Insurance").
   const INSURANCE_RE = /insur|mediclaim|term plan|life cover|\blic\b|premium|policy/i, HEALTH_RE = /health|medi/i;
-  const manualLine = (s) => s.type === "expense" && !/^policies/.test(String(s.contrib_source || "")) && effectiveAnnual(s) > 0;
+  const manualLine = (s) => s.type === "expense" && !/^(policies|goals)/.test(String(s.contrib_source || "")) && effectiveAnnual(s) > 0;
   function overlaps() {
     const pols = policies().filter((p) => yes(p.in_plan) && num(p.premium) > 0);
     if (!pols.length) return null;

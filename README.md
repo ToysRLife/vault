@@ -182,6 +182,14 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Family goals (Goals tab)
+Big family costs your plan pays for, saved in your account as the table `family_goals`. Add one with a quick button: **Kids' college**, **Wedding / gift**, **Car**, **Renovation**, **Parents' health** or **Other**.
+- Each goal is a cost in today's money that rises at its own rate (defaults: college 8%, medical 8%, wedding 6%, renovation 6%, car 5%). It happens once, every year for a while (college), or every N years (a car every 10 years until your age 75, less what the old car sells for; parents' health every 3 years until their age 90).
+- College and weddings follow the child's age (from Family & cover, or a birth year): for example from 18 for 4 years, or a master's at 22 for 2.
+- Goals marked **Count it in my plan** become read-only rows in your own Planned Expenses category (picked on the goal; defaults: college → Kids & Education, car → Transport & Vehicle, renovation → Housing, parents' health → Health). Each row is named and shows its schedule. They aren't a yearly amount, so category totals show "goals: next ₹X in year". Your FI number, Road to FI and After FI include them.
+- The tab shows how many goals are in your plan, what's next, the total in today's money, your FI year with and without goals, a chart of what you'd pay each year, and a warning when a school-fees line runs into college years.
+- Your older savings goals (the `goals` table, with on-track tracking) are unchanged, under **Savings goals**.
+
 ## Family & cover
 A tab for who's in your family, how they're covered, and money set aside for emergencies. It's saved in your account as two new tables, `family` and `policies`, with emergency choices kept in your settings.
 - **Your family**: name, relation (you, spouse, child, parent, sibling, HUF), birth year, whether they earn (and which Future-tab income rows are theirs), and whether they're a separate taxpayer. Names show up as holding owners. Your own birth year is your age everywhere. If holdings already have owners, **Start from your holdings' owners** adds them.
