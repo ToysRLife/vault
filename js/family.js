@@ -79,7 +79,9 @@
   /* ---------- counted twice? ---------- */
   // A premium added to your plan here may already be inside a line you made yourself (e.g. "Life Term Insurance").
   const INSURANCE_RE = /insur|mediclaim|term plan|life cover|\blic\b|premium|policy/i, HEALTH_RE = /health|medi/i;
-  const manualLine = (s) => s.type === "expense" && !/^(policies|goals)/.test(String(s.contrib_source || "")) && effectiveAnnual(s) > 0;
+  // Car, bike, home, travel… insurance you add yourself isn't one of these policies, even in the same category
+  const OTHER_COVER_RE = /\b(car|cars|bike|bikes|motor|vehicle|two[- ]?wheeler|scooter|home|house|flat|property|fire|travel|pet|pets|gadget|mobile|phone|laptop|shop)\b/i;
+  const manualLine = (s) => s.type === "expense" && !/^(policies|goals)/.test(String(s.contrib_source || "")) && effectiveAnnual(s) > 0 && !OTHER_COVER_RE.test(String(s.name || ""));
   function overlaps() {
     const pols = policies().filter((p) => yes(p.in_plan) && num(p.premium) > 0);
     if (!pols.length) return null;

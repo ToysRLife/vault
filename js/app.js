@@ -2142,6 +2142,48 @@ function applyStandardExpenseStructure() {
   toast(`Loaded ${STANDARD_EXPENSE_STRUCTURE.length} expense items across ${EXPENSE_CATEGORY_ORDER.length} categories. Edit amounts to match your situation.`);
 }
 
+// Planned-expense categories in display order (your order first, then A–Z); "Other" holds rows with none
+function plannedExpenseCats() {
+  const cats = new Set((appData.projection_segments || []).filter(s => s.type === "expense").map(s => String(s.category || "").trim() || "Other"));
+  return [...EXPENSE_CATEGORY_ORDER.filter(c => cats.has(c)), ...[...cats].filter(c => !EXPENSE_CATEGORY_ORDER.includes(c)).sort()];
+}
+// A new expense row in a category, its name box focused
+function addPlannedExpense(cat, name) {
+  const id = nextId(appData.projection_segments);
+  appData.projection_segments.push({ id, name: name || "New item", type: "expense", monthly_amount: 0, annual_amount: 0, yoy_growth_pct: 6, return_pct: 0,
+    start_year: new Date().getFullYear(), end_year: 2090, current_balance: 0, category: String(cat || "").trim() || "Other", notes: "" });
+  saveAll();
+  renderPlannedExpenses();
+  const inp = document.querySelector(`#planned-expenses-list tr[data-seg-id="${id}"] input[data-field="${name ? "monthly_amount" : "name"}"]`);
+  if (inp) { inp.scrollIntoView({ block: "center" }); inp.focus(); if (!name) inp.select(); }
+  return id;
+}
+// "+ Add Item": pick the category first (or type a new one)
+function openExpenseAddPanel() {
+  const f = $("#exp-add-panel"), sel = $("#exp-add-cat");
+  if (!f || !sel) return;
+  const cats = plannedExpenseCats();
+  sel.innerHTML = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("") + `<option value="__new">+ New category…</option>`;
+  sel.value = cats.includes(f.dataset.last) ? f.dataset.last : (cats[0] || "__new");
+  const sync = () => { $("#exp-add-newcat-wrap").hidden = sel.value !== "__new"; };
+  sel.onchange = () => { sync(); if (sel.value === "__new") $("#exp-add-newcat").focus(); };
+  sync();
+  f.hidden = false;
+  $("#exp-add-name").value = ""; $("#exp-add-newcat").value = "";
+  $("#exp-add-name").focus();
+  $("#exp-add-cancel").onclick = () => { f.hidden = true; };
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const cat = sel.value === "__new" ? $("#exp-add-newcat").value.trim() : sel.value;
+    if (!cat) { toast("Type a name for the new category", "warn"); $("#exp-add-newcat").focus(); return; }
+    const known = plannedExpenseCats().find(c => c.toLowerCase() === cat.toLowerCase());   // "insurance" → your "Insurance"
+    f.dataset.last = known || cat;
+    f.hidden = true;
+    addPlannedExpense(known || cat, $("#exp-add-name").value.trim());
+    toast(`Added to ${known || cat}. Fill in the monthly or annual amount.`);
+  };
+}
+
 function renderPlannedExpenses() {
   const listEl = $("#planned-expenses-list");
   const summaryEl = $("#planned-exp-summary");
@@ -2201,7 +2243,7 @@ function renderPlannedExpenses() {
               const goalTxt = ng ? `goals: next ${fmtINR(Number(ng.annual_amount) || 0)} in ${escapeHtml(String(ng.start_year))}` : "";
               return catTotal > 0 || !ng ? `Annual ${fmtINR(catTotal)} · Monthly ${fmtINR(catTotal / 12)}${goalTxt ? ` · ${goalTxt}` : ""}` : goalTxt.charAt(0).toUpperCase() + goalTxt.slice(1);
             })()}</span>
-            ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change on Family &amp; cover</a>` : items.every(isGoalSeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-goals>Change on Goals</a>` : `<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>`}
+            ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change cover on Family &amp; cover</a>` : items.every(isGoalSeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-goals>Change on Goals</a>` : ""}<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>
           </div>
         </div>
         ${items.some(isPolicySeg) ? policyOverlapNote() : ""}
@@ -2215,7 +2257,7 @@ function renderPlannedExpenses() {
               <th class="num">Start</th>
               <th class="num">End</th>
               <th>Notes</th>
-              <th></th>
+              <th>Category</th>
             </tr></thead>
             <tbody>
               ${items.map(s => isDerivedSeg(s) ? derivedSegRow(s) : `
@@ -2227,7 +2269,7 @@ function renderPlannedExpenses() {
                   <td><input type="number" class="num" data-field="start_year" value="${s.start_year || ''}"></td>
                   <td><input type="number" class="num" data-field="end_year" value="${s.end_year || ''}"></td>
                   <td><input type="text" data-field="notes" value="${escapeHtml(s.notes || '')}"></td>
-                  <td class="actions"><button class="btn-mini danger" data-del-cf="${s.id}">×</button></td>
+                  <td class="actions"><select class="seg-cat-move" data-move-cat="${s.id}" title="Move to another category" aria-label="Category">${orderedCats.map(c => `<option value="${escapeHtml(c)}"${c === cat ? " selected" : ""}>${escapeHtml(c)}</option>`).join("")}<option value="__new">+ New category…</option></select><button class="btn-mini danger" data-del-cf="${s.id}">×</button></td>
                 </tr>${yearDetailRow(s, 8)}
               `).join('')}
             </tbody>
@@ -2274,24 +2316,28 @@ function renderPlannedExpenses() {
     };
   });
   listEl.querySelectorAll("[data-add-cat]").forEach(btn => {
-    btn.onclick = () => {
-      const cat = btn.dataset.addCat;
-      appData.projection_segments.push({
-        id: nextId(appData.projection_segments),
-        name: "New item",
-        type: "expense",
-        monthly_amount: 0,
-        annual_amount: 0,
-        yoy_growth_pct: 6,
-        return_pct: 0,
-        start_year: new Date().getFullYear(),
-        end_year: 2090,
-        current_balance: 0,
-        category: cat,
-        notes: ""
-      });
+    btn.onclick = () => addPlannedExpense(btn.dataset.addCat);
+  });
+  listEl.querySelectorAll("[data-move-cat]").forEach(sel => {
+    const seg = appData.projection_segments.find(s => String(s.id) === String(sel.dataset.moveCat));
+    const move = (to) => {
+      to = String(to || "").trim();
+      if (!seg || !to) { renderPlannedExpenses(); return; }
+      const known = plannedExpenseCats().find(c => c.toLowerCase() === to.toLowerCase()) || to;
+      seg.category = known;
       saveAll();
       renderPlannedExpenses();
+      toast(`Moved ${seg.name || "the item"} to ${known}`);
+    };
+    sel.onchange = () => {
+      if (sel.value !== "__new") { move(sel.value); return; }
+      const inp = document.createElement("input");           // type a new category in place
+      inp.type = "text"; inp.className = "seg-cat-move"; inp.placeholder = "New category"; inp.setAttribute("aria-label", "New category");
+      sel.replaceWith(inp); inp.focus();
+      let done = false;
+      const finish = (ok) => { if (done) return; done = true; ok && inp.value.trim() ? move(inp.value) : renderPlannedExpenses(); };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+      inp.addEventListener("blur", () => finish(true));
     };
   });
 }
@@ -5522,11 +5568,7 @@ function wireUI() {
   });
 
   // Planned Expenses tab buttons
-  wire("#btn-add-planned-expense", () => {
-    addCashFlowItem("expense", "New Expense");
-    renderPlannedExpenses();
-    toast("Expense item added — fill in monthly or annual amount");
-  });
+  wire("#btn-add-planned-expense", openExpenseAddPanel);
   wire("#btn-apply-exp-structure", applyStandardExpenseStructure);
 
   // Net Worth snapshots (Dashboard)

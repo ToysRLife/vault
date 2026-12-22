@@ -427,6 +427,12 @@
       <div class="summary-row" id="planned-exp-summary"></div>
       <div class="card">
         <div class="card-head"><h3>Expense Items</h3><span class="card-sub">Monthly or annual, either one · YoY growth and start/end year · ▶ changes a single year or sets a new amount from a year on</span></div>
+        <form class="exp-add-panel" id="exp-add-panel" hidden>
+          <label>Item <input type="text" id="exp-add-name" placeholder="e.g. Car insurance" autocomplete="off"></label>
+          <label>Category <select id="exp-add-cat"></select></label>
+          <label id="exp-add-newcat-wrap" hidden>New category <input type="text" id="exp-add-newcat" placeholder="e.g. Insurance" autocomplete="off"></label>
+          <span class="exp-add-btns"><button type="submit" class="btn btn-sm primary">Add</button> <button type="button" class="btn btn-sm ghost" id="exp-add-cancel">Cancel</button></span>
+        </form>
         <div id="planned-expenses-list"></div>
       </div>
     </section>
