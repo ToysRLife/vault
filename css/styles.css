@@ -2308,6 +2308,13 @@ input:focus, select:focus, textarea:focus {
 .goal-pick-n { font-size: 12px; color: var(--text-muted); text-transform: none; letter-spacing: 0; }
 @media (max-width: 520px) { .goal-pick { grid-template-columns: minmax(0, 1fr); } }
 .goal-pick[hidden] { display: none; }
+.pull-tag.pull-safe { border-color: var(--accent); color: var(--accent); }
+.pull-mc { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; }
+.pull-opt-figs { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.gains-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.gains-person { border: 1px solid var(--border); border-radius: var(--r-sm, 8px); padding: 10px 12px; font-size: 13px; }
+.gains-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.gains-person ul { margin: 0; padding-left: 18px; line-height: 1.6; }
 
 /* Planned Expenses: pick a category when adding, move a row to another one */
 .exp-add-panel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--border, #2a2a35); border-radius: 10px; background: rgba(139, 92, 246, 0.06); }

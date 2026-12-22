@@ -126,7 +126,9 @@ Included by default in the Future tab, the FI card and Monte Carlo (untick **Inc
 - **Interest** (FD, savings) is taxed every year, even if you leave it where it is: at **Tax rate on FD & savings interest while you work** (default 30%; about 34% above ₹50L with surcharge) until your work income ends, then with the new-regime slabs (nothing up to ₹12L thanks to the Section 87A rebate, then 5% to 30%, +4% cess) together with pension, rent (70% of it) and other income.
 - **PF/NPS**: EPF/VPF holdings come out tax-free; NPS up to 60% of its corpus. A bigger NPS lump sum is taxed at slab rates.
 - **Tax limits rise with inflation** (on by default): the slabs, the ₹12L rebate and the ₹1.25L exemption grow with your inflation reference. Untick it to keep them at today's amounts.
-- **Spend first**: when income falls short, take money in proportion (default), FD & savings first, or equity first.
+- **Spend first**: when income falls short, take money in proportion (default), FD & savings first, equity first, **tax-smart** (equity up to the tax-free ₹1.25L of gains first, then FD and savings, then the rest), or **buckets** (see *Buckets and tax by person* below).
+- **Tax each person separately** (FI details, off by default): each holding's owner (Self, spouse, parents, HUF…) pays their own tax. Each person gets their own ₹1.25L of tax-free equity gains a year; interest on FDs in the name of someone with little other income is taxed at their slab (often nothing), and an HUF pays slab rates without the ₹12L rebate. A family member who isn't marked *Separate taxpayer* on Family & cover counts as you; an owner name that isn't on Family & cover (such as *HUF*) is taxed on its own. FI details lists who's taxed separately. Money sold from one person's holdings is assumed to be gifted within the family (no tax on gifts to relatives; clubbing rules for a spouse's or minor's income aren't modelled).
+- **Book tax-free gains every year** (FI details, off by default): each year, sell and buy back enough equity to use each person's ₹1.25L of tax-free gains. This raises your cost, so you pay less tax when you sell for real. The Investments tab shows what to book before 31 March this year.
 - Income rows are treated as take-home pay. Surcharge and the old regime aren't modelled. Not tax advice.
 
 ### Monte Carlo
@@ -233,10 +235,20 @@ The By Asset Class chart and *Contributions & returns by year* (▶ for a differ
 Once you stop working, how much to take out each year, from which category, and in what order. It uses the same plan and stop year as the FI card, so the numbers match. If you don't reach FI, it starts after your work income ends.
 - **Your first year after FI**: what you spend, the income still coming (rent, pension), how much to pull (in total and per month), the split by category, and the tax on what you sell.
 - **How to pull**, step by step: use income first, then sell in your plan's order; once a year, move that year's amount to savings and pay yourself monthly (or use an SWP); keep 2–3 years of pulls in FD, savings or bonds for bad market years; when PF/NPS unlocks and equity moves to FD; tax basics.
-- **Which order works best for you**: *A bit of everything*, *FD & savings first* and *Equity first*, each with its FI year, how long the money lasts, what's left to use at the end, and the tax after FI. The best one is marked (earliest FI, then longest-lasting, then most left). Click one to preview it (nothing is saved); **Use this order in my plan** saves it, and the FI card offers Undo. It's the same setting as FI details → *Spend first*.
+- **Which order works best for you**: *A bit of everything*, *FD & savings first*, *Equity first*, *Tax-smart* and *Buckets*, each with its FI year, how long the money lasts, what's left to use at the end, and the tax after FI. The best one is marked (earliest FI, then longest-lasting, then most left). Click one to preview it (nothing is saved); **Use this order in my plan** saves it, and the FI card offers Undo. It's the same setting as FI details → *Spend first*. **Check each in good and bad years** runs 150 random futures for every order (markets up and down) and shows the chance each one never runs short; the highest is marked *safest in bad years*.
 - **Year by year**: a chart and a table showing what you spend, income, the pull from each category, tax and money left. PF/NPS unlocks and any shortfall are marked. Switch between *A year* and *A month*, and between *Actual ₹* and *Today's ₹* (inflation taken out).
 
 General information from your own plan, not financial advice.
+
+## Buckets and tax by person
+Set in FI details on the Future tab (*Spend first* → *Buckets*):
+- **Cash** (savings, 2 years of spending by default) pays for each year. **Steady** (FD or bonds, 5 years) tops Cash back up every year. **Growth** (equity, gold, the rest) refills Steady, tax-smart, but only after a good year: when equity isn't down and isn't more than 10% below its best. In a bad year nothing is sold from equity and Steady carries you, so you don't sell low.
+- Cash and Steady together never take more than half your money, so most of it keeps growing.
+- Over your last working years (5 by default), equity is moved into Steady a bit at a time, only in good years, so the buckets are full when you stop.
+- All four numbers (Cash years, Steady years, years to fill before you stop, how far below its best counts as a bad year) can be changed.
+- **Tax each person separately** and **Book tax-free gains every year** are explained under *Tax* above. With them on, the Investments tab's **Tax-free gains to book before 31 March** card shows, for each person, which holdings to sell and buy back and how much (up to ₹1.25L of gains each; Vault doesn't know when you bought, so only units held more than a year count, and gains already booked this year aren't known).
+
+General information from your own plan, not financial or tax advice. Check with your CA.
 
 ## Investment Mix Simulator (Future tab)
 Split your monthly investing across your categories and see when you'd reach FI, or let Vault find the best split.

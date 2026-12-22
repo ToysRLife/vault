@@ -12,9 +12,31 @@
     { key: "fd_first", name: "FD & savings first",
       how: "use FD and savings first; when they run out, gold and other assets; equity last, so it has the longest to grow." },
     { key: "equity_first", name: "Equity first",
-      how: "sell equity first, then gold and other assets, and keep FD and savings for last." }
+      how: "sell equity first, then gold and other assets, and keep FD and savings for last." },
+    { key: "tax_smart", name: "Tax-smart",
+      how: "sell each person's tax-free equity gains first (₹1.25 lakh each a year), then FD and savings, then gold (smallest gains first), and other equity last: the least tax for the same money." },
+    { key: "buckets", name: "Buckets",
+      how: "keep a few years of spending in savings (Cash) and more in FD or bonds (Steady). Spend from Cash; Steady tops it up every year; equity and gold top Steady up only after a good year, so you never sell in a fall." }
   ];
-  const S = { preview: null, perMonth: false, real: false, all: false };
+  const S = { preview: null, perMonth: false, real: false, all: false, mc: null, mcRunning: false };
+  // "Chance in good and bad years": each order run in many random futures (the same random returns as Monte Carlo)
+  const sig = () => { const t = JSON.stringify([appData.projection_segments, appData.investments, appData.assumptions, appData.family_goals, appData.policies, appData.loans, appData.real_estate]); let h = 5381; for (let i = 0; i < t.length; i += 7) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return t.length + ":" + h; };
+  function runChances(fi, stop) {
+    if (S.mcRunning) return;
+    const key = sig() + "|" + stop, res = {}, n = 150, todo = ORDERS.map((o) => o.key);
+    S.mcRunning = true; S.mc = { key, res, done: 0, n };
+    const step = () => {
+      const o = todo.shift();
+      if (!o) { S.mcRunning = false; render(fi); return; }
+      res[o] = withPlanChanges({ assumptions: { withdraw_order: o } }, () => {
+        let ok = 0;
+        for (let k = 0; k < n; k++) { const opts = { payOffLoans: true, randomReturn: mcRandomReturn() }; if (stop != null) opts.stopAfter = stop; if (!simulatePlan(opts).some((r) => r.unpaid > 0)) ok++; }
+        return Math.round(ok / n * 100);
+      });
+      S.mc.done++; render(fi); setTimeout(step, 30);
+    };
+    render(fi); setTimeout(step, 30);
+  }
   const $p = (sel) => document.querySelector(sel);
   const esc = (s) => escapeHtml(String(s == null ? "" : s));
   const savedOrder = () => taxSettings().order;
@@ -107,8 +129,9 @@
     steps.push(`<b>Then sell from your investments.</b> Your ${S.preview ? "previewed" : "plan's"} order, <i>${esc(orderOf(cur.order).name)}</i>: ${esc(orderOf(cur.order).how)}`);
     steps.push(`<b>Once a year</b> (say each April), sell that year's amount (${fmtINR(p1)} in ${fy}) and move it to your savings account. Pay yourself <b>${fmtINR(p1 / 12)} a month</b> from there. A monthly withdrawal plan (SWP) from your funds does the same job.`);
     const yrsStable = p1 > 0 ? cur.stableAtStop / p1 : 0;
-    if (cur.stableAtStop > 0.5) steps.push(`<b>Keep 2–3 years of pulls in steady money</b> (FD, savings, bonds). You'd have ${fmtINR(cur.stableAtStop)} there when you stop: about ${yrsStable >= 10 ? Math.round(yrsStable) : (+yrsStable.toFixed(1))} year${Math.abs(yrsStable - 1) < 0.05 ? "" : "s"} of pulls. In a bad market year take that year's money from it instead of selling equity low, and top it up from equity in a good year.`);
-    cur.post.forEach((r) => (r.events || []).forEach((e) => {
+    if (cur.stableAtStop > 0.5 && cur.order !== "buckets") steps.push(`<b>Keep 2–3 years of pulls in steady money</b> (FD, savings, bonds). You'd have ${fmtINR(cur.stableAtStop)} there when you stop: about ${yrsStable >= 10 ? Math.round(yrsStable) : (+yrsStable.toFixed(1))} year${Math.abs(yrsStable - 1) < 0.05 ? "" : "s"} of pulls. In a bad market year take that year's money from it instead of selling equity low, and top it up from equity in a good year.`);
+    cur.post.forEach((r) => (r.events || []).filter((e, i, all) => e.type !== "rebalance" || all.findIndex((x) => x.type === "rebalance") === i).forEach((e) => {
+      if (e.type === "rebalance") e = Object.assign({}, e, { amount: (r.events || []).filter((x) => x.type === "rebalance").reduce((t, x) => t + x.amount, 0) });
       const when = `In <b>${r.year}</b>${ageIn(r.year) != null ? ` (${ageTxt(r.year)})` : ""}`;
       if (e.type === "unlock") steps.push(`${when} <b>PF/NPS unlocks</b> (${fmtINR(e.total)}): ${e.toPension > 0.5 ? `${fmtINR(e.toPension)} buys a pension (about ${fmtINR(e.toPension * e.pensionRate)} a year) and ` : ""}${fmtINR(e.lump)} moves to ${esc(e.to)}, which you then spend from like the rest.`);
       else if (e.type === "rebalance") steps.push(`${when} your <b>${esc(e.from)} moves to ${esc(e.to)}</b> (${fmtINR(e.amount)} after tax), as set in FI details, so pulls come from there after that.`);
@@ -119,30 +142,47 @@
     const paid = {};
     cur.post.forEach((r) => (r.events || []).filter((e) => e.type === "goal").forEach((e) => { const k = e.name + "|" + e.from; if (!paid[k]) paid[k] = { name: e.name, from: e.from, first: r.year, amount: 0 }; paid[k].amount += e.amount; }));
     Object.values(paid).forEach((g) => steps.push(`From <b>${g.first}</b>, <b>${esc(g.name)}</b> is paid first from ${esc(g.from)}, the money you set aside for it (${fmtINR(g.amount)} in all), so it isn't taken from the rest.`));
+    if (cur.order === "buckets") {
+      const BK = taxSettings().buckets, need1 = Math.max(0, first.expense - first.income - (first.fromGoals || 0));
+      const atStop = (cur.rows.find((r) => r.year === cur.last) || first).usable, half = 0.5 * atStop;
+      const cashAmt = Math.min(half, BK.cash * need1), steadyAmt = Math.max(0, Math.min(half - cashAmt, BK.steady * need1)), capped = BK.cash * need1 + BK.steady * need1 > half + 1;
+      const refills = cur.post.filter((r) => (r.events || []).some((e) => e.type === "refill")), bad = cur.post.filter((r) => (r.events || []).some((e) => e.type === "badyear"));
+      steps.push(`<b>Your buckets in ${fy}:</b> about ${fmtINR(cashAmt)} in savings (Cash${capped ? "" : `, ${BK.cash} years`}) and ${fmtINR(steadyAmt)} in FD or bonds (Steady${capped ? "" : `, ${BK.steady} years`}); the rest stays in equity and gold.${capped ? ` That's less than ${BK.cash} + ${BK.steady} years of spending, because Cash and Steady never take more than half your money (${fmtINR(atStop)} when you stop).` : " Cash and Steady never take more than half your money."}`);
+      steps.push(`<b>Every year:</b> top Cash back up from Steady. If equity had a good year (not down, and not more than ${BK.drop}% below its best), sell enough equity or gold, tax-smart, to fill Steady again${refills.length ? ` (${refills.length} of your ${cur.post.length} years in this plan, starting ${refills[0].year})` : ""}. In a bad year, sell nothing from equity: Steady carries you${bad.length ? ` (${bad.length} such years here)` : ""}.`);
+    }
+    const harv = cur.post.flatMap((r) => (r.events || []).filter((e) => e.type === "harvest").map((e) => Object.assign({ year: r.year }, e)));
+    if (harv.length) {
+      const y1 = harv[0].year, inY1 = harv.filter((e) => e.year === y1);
+      steps.push(`<b>Before every 31 March:</b> book tax-free gains: sell and buy back equity with up to ₹1.25 lakh of gains per person (${inY1.map((e) => `${esc(e.owner)} ${fmtINR(e.amount)}`).join(", ")} in ${y1}). It costs nothing in tax and lowers the tax when you really sell.`);
+    }
+    if (taxSettings().on && taxSettings().byOwner) steps.push(`<b>Each person is taxed separately</b> (FI details): sell from the owner who still has tax-free gains left this year, and keep interest in the names of people with little other income.`);
     if (taxSettings().on) steps.push(`<b>Tax:</b> equity gains up to ₹1.25 lakh a year are tax-free, so sell equity in different years rather than all at once. Other gains (gold, property, business) pay 12.5% + cess, and FD interest and pension pay slab rates (nothing up to ₹12 lakh of income). After FI you'd pay about ${fmtINR(cur.tax)} in tax in all.`);
     const lastsTxt = cur.short ? `<span class="text-danger">runs short in ${cur.short.year}${ageIn(cur.short.year) != null ? ` (${ageTxt(cur.short.year)})` : ""}</span>` : `<span class="text-success">lasts to ${cur.end.year}</span>, with ${fmtINR(cur.end.usable)} you can use left`;
     // ---- compare the three orders
+    const mcOk = S.mc && S.mc.key === sig() + "|" + stop ? S.mc : null;
+    const safest = mcOk && !S.mcRunning ? ORDERS.map((o) => o.key).sort((a, b) => (mcOk.res[b] || 0) - (mcOk.res[a] || 0))[0] : null;
     const cmpCards = list.map((x) => {
       const isMine = x.order === mine, isBest = x === best, isCur = x === cur;
       const p = pulled(x.post[0] || {});
       const split = categoriesOf(x.post.slice(0, 1)).map((c) => `${esc(c.name)} ${pctOf(byName(x.post[0], c.name), p)}%`).join(" · ");
       const left = S.real ? x.end.usable / d(x.end.year) : x.end.usable, tax = S.real ? x.taxToday : x.tax;
       return `<button type="button" class="pull-opt${isCur ? " pull-opt-cur" : ""}" data-pull-show="${x.order}" aria-pressed="${isCur}">
-        <span class="pull-opt-top"><b>${esc(orderOf(x.order).name)}</b>${isMine ? `<span class="pull-tag">your plan</span>` : ""}${isBest ? `<span class="pull-tag pull-best">best for you</span>` : ""}<span class="pull-opt-show muted small">${isCur ? "showing" : "show"}</span></span>
+        <span class="pull-opt-top"><b>${esc(orderOf(x.order).name)}</b>${isMine ? `<span class="pull-tag">your plan</span>` : ""}${isBest ? `<span class="pull-tag pull-best">best for you</span>` : ""}${safest === x.order ? `<span class="pull-tag pull-safe">safest in bad years</span>` : ""}<span class="pull-opt-show muted small">${isCur ? "showing" : "show"}</span></span>
         <span class="pull-opt-figs">
           <span><small>FI year</small><b>${x.fiStop != null ? x.fiStop + 1 : "—"}</b></span>
           <span><small>Money lasts</small><b>${x.short ? `<span class="text-danger">short in ${x.short.year}</span>` : `<span class="text-success">to ${x.end.year}</span>`}</b></span>
           <span><small>Left to use at end</small><b>${fmtINR(left)}</b></span>
           <span><small>Tax after FI</small><b>${fmtINR(tax)}</b></span>
+          ${mcOk && mcOk.res[x.order] != null ? `<span><small>Chance, good &amp; bad years</small><b class="${mcOk.res[x.order] >= 85 ? "text-success" : mcOk.res[x.order] < 50 ? "text-danger" : ""}">${mcOk.res[x.order]}%</b></span>` : ""}
         </span>
         <span class="muted small pull-split">${fy}: ${split || "nothing sold"}</span>
       </button>`;
     }).join("");
-    const bestNote = best.order === mine ? `Your plan's order is already the best of the three for you.`
+    const bestNote = best.order === mine ? `Your plan's order is already the best of these for you.`
       : `<b>${esc(orderOf(best.order).name)}</b> works better for you than your plan's order${best.fiStop != null && (list.find((x) => x.order === mine).fiStop == null || best.fiStop < list.find((x) => x.order === mine).fiStop) ? `: FI in ${best.fiStop + 1}` : ""}.`;
     // ---- table
     const shown = S.all ? cur.post : cur.post.slice(0, 10);
-    const evTxt = (r) => (r.events || []).map((e) => (e.type === "unlock" ? "PF/NPS unlocks" : e.type === "rebalance" ? `${e.from} → ${e.to}` : e.type === "mature" ? `${e.name} matures` : e.type === "goal" ? `${e.name} from ${e.from}` : e.type === "freed" ? `${e.from} paid: rest of ${e.name} free to use` : `${e.name} unlocks`)).join(" · ");
+    const evTxt = (r) => (r.events || []).map((e) => (e.type === "unlock" ? "PF/NPS unlocks" : e.type === "rebalance" ? `${e.from} → ${e.to}` : e.type === "mature" ? `${e.name} matures` : e.type === "goal" ? `${e.name} from ${e.from}` : e.type === "freed" ? `${e.from} paid: rest of ${e.name} free to use` : e.type === "refill" ? `equity → Steady ${fmtINR(e.amount)}` : e.type === "tocash" ? `Steady → Cash ${fmtINR(e.amount)}` : e.type === "badyear" ? "bad year: no equity sold" : e.type === "glide" ? `filling Steady ${fmtINR(e.amount)}` : e.type === "harvest" ? `${e.owner}: book ${fmtINR(e.amount)} gains` : `${e.name} unlocks`)).join(" · ");
     const head = `<tr><th>Year</th><th class="num">You spend</th><th class="num">Income</th><th class="num">Pull</th>${cats.map((c) => `<th class="num"><span class="pull-dot" style="background:${c.color}"></span>${esc(c.name)}</th>`).join("")}<th class="num">Tax</th><th class="num">Money left</th></tr>`;
     const body = shown.map((r) => `<tr class="${r.unpaid > 0 ? "pull-short" : ""}">
         <td><b>${r.year}</b>${ageIn(r.year) != null ? ` <span class="muted small">${ageIn(r.year)}</span>` : ""}${evTxt(r) ? `<span class="pull-ev">${esc(evTxt(r))}</span>` : ""}${r.unpaid > 0 ? `<span class="pull-ev text-danger">short ${M(r.unpaid, r.year)}</span>` : ""}</td>
@@ -169,7 +209,9 @@
         <div class="pull-steps"><h4>How to pull</h4><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol></div>
         <div class="pull-compare"><h4>Which order works best for you</h4>
           <div class="pull-opts">${cmpCards}</div>
-          <p class="muted small">${bestNote} Best = the earliest FI year, then money that lasts longest, then the most left. Change it any time in FI details (Spend first).</p>
+          <div class="pull-mc">${S.mcRunning ? `<span class="muted small">Checking ${ORDERS.length} orders in ${S.mc.n} random futures each… ${S.mc.done} of ${ORDERS.length} done</span>`
+            : `<button class="btn btn-sm" id="pull-mc">${mcOk ? "Check again" : "Check each in good and bad years"}</button><span class="muted small">${mcOk ? `Chance = how many of ${mcOk.n} random futures (markets up and down, like Monte Carlo) never run short.` : "Runs each order in many random futures, the way markets really move, to see which survives bad years best."}</span>`}</div>
+          <p class="muted small">${bestNote} Best = the earliest FI year, then money that lasts longest, then the most left${safest ? `; safest = the highest chance in random futures` : ""}. Change it any time in FI details (Spend first).</p>
         </div>
       </div>
       <h4 class="pull-h">Year by year: where each year's money comes from <span class="muted small">(${per})</span></h4>
@@ -202,6 +244,7 @@
     card.querySelectorAll("[data-pull-per]").forEach((b) => b.addEventListener("click", () => { S.perMonth = b.dataset.pullPer === "month"; render(fi); }));
     const all = card.querySelector("#pull-all"); if (all) all.addEventListener("click", () => { S.all = !S.all; render(fi); });
     const back = card.querySelector("#pull-back"); if (back) back.addEventListener("click", () => { S.preview = null; render(fi); });
+    const mcb = card.querySelector("#pull-mc"); if (mcb) mcb.addEventListener("click", () => runChances(fi, stop));
     const use = card.querySelector("#pull-use");
     if (use) use.addEventListener("click", () => {
       // Saved like the FI card's own fixes, so its "Undo" puts the old order back

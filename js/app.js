@@ -867,9 +867,50 @@ function renderInvestments() {
   }
   syncInvestmentBalancesFromHoldings(false);
   renderInvestmentGroups();               // holdings, one group per category
+  renderGainsToBook();                    // tax-free equity gains to book before 31 March, per person
   renderCategoryPlan($("#inv-plan"), (appData.projection_segments || []).filter(s => s.type === "investment" && !["property", "annuity"].includes(segRole(s))), renderInvestments);
 }
 
+/* Tax-free equity gains to book before 31 March: for each person (or just you), which equity holdings to sell and buy
+   back so up to ₹1.25 lakh of gains is booked tax-free this year. Uses each holding's Invested and Current value. */
+function equityGainsPlan() {
+  const TX = taxSettings(), M = taxOwnerModel(TX.on && TX.byOwner);
+  const isEq = (h) => { const k = holdingCategoryKey(h.category); if (k === "Equity") return true; const cc = customCategoryForHolding(h.category); return !!(cc && cc.tax === "equity"); };
+  const people = {};
+  (appData.investments || []).forEach(h => {
+    const v = Number(h.current_value_lakh || 0) * 100000, c = hasValue(h.invested_lakh) ? Number(h.invested_lakh) * 100000 : 0;
+    if (!isEq(h) || !(v > 0) || !(c > 0) || v <= c) return;
+    const k = M.keyOf(h.owner);
+    (people[k] = people[k] || []).push({ h, value: v, gain: v - c, frac: (v - c) / v });
+  });
+  return Object.keys(people).map(k => {
+    let left = TAX_RULES.equityExempt;
+    const picks = [];
+    people[k].sort((a, b) => b.frac - a.frac).forEach(x => {
+      if (left <= 1) return;
+      const sell = Math.min(x.value, left / x.frac), g = sell * x.frac;
+      picks.push({ h: x.h, sell, gain: g }); left -= g;
+    });
+    return { key: k, label: M.label(k), picks, booked: TAX_RULES.equityExempt - left, unrealised: people[k].reduce((t, x) => t + x.gain, 0) };
+  }).sort((a, b) => (a.key === "self" ? -1 : b.key === "self" ? 1 : a.label.localeCompare(b.label)));
+}
+function renderGainsToBook() {
+  const card = $("#gains-card");
+  if (!card) return;
+  const TX = taxSettings();
+  const plan = TX.on ? equityGainsPlan() : [];
+  if (!plan.length) { card.hidden = true; card.innerHTML = ""; return; }
+  const now = new Date(), fyEnd = now.getMonth() >= 3 ? now.getFullYear() + 1 : now.getFullYear();
+  card.hidden = false;
+  card.innerHTML = `
+    <div class="card-head"><h3>Tax-free gains to book before 31 March ${fyEnd}</h3><span class="muted small">${TX.byOwner ? "per person" : "everything as yours"} · up to ₹1.25 lakh of equity gains each, tax-free</span></div>
+    <div class="gains-people">${plan.map(p => `
+      <div class="gains-person">
+        <div class="gains-head"><b>${escapeHtml(p.label)}</b><span class="muted small">books ${fmtINR(p.booked)} of ${fmtINR(p.unrealised)} gains on paper</span></div>
+        <ul>${p.picks.map(x => `<li>Sell <b>${fmtINR(x.sell)}</b> of ${escapeHtml(x.h.entity || "")} and buy it back <span class="muted small">(books ${fmtINR(x.gain)})</span></li>`).join("")}</ul>
+      </div>`).join("")}</div>
+    <p class="muted small">Selling and buying back the same day books the gain tax-free and raises your cost, so you pay less tax when you sell for real. Only units held more than a year count as long-term (Vault doesn't know when you bought), and this doesn't know about gains you've already booked this year. ${TX.byOwner ? "" : "Turn on “Tax each person separately” in FI details (Future tab) to see each owner's own ₹1.25 lakh. "}General information; check with your CA.</p>`;
+}
 /* Holdings grouped by category: search and open/close each category (kept for this visit only) */
 let invSearch = "";
 const invCollapsed = new Set();      // categories you closed
@@ -1839,7 +1880,7 @@ function renderFIDetails(fi) {
       <label class="field">Money left over each year, before you stop
         <select id="fi-leftover"><option value="spent">Treat as spent</option><option value="savings">Add to my savings</option></select></label>
       <label class="field">Spend first, when income falls short
-        <select id="fi-withdraw-order"><option value="proportional">A bit of everything (in proportion)</option><option value="fd_first">FD &amp; savings first</option><option value="equity_first">Equity first</option></select></label>
+        <select id="fi-withdraw-order"><option value="proportional">A bit of everything (in proportion)</option><option value="fd_first">FD &amp; savings first</option><option value="equity_first">Equity first</option><option value="tax_smart">Tax-smart: tax-free gains first</option><option value="buckets">Buckets: cash · steady · growth</option></select></label>
     </div>
     <h4>Rule of thumb</h4>
     <div class="fi-settings fi-swr-settings">
@@ -1853,6 +1894,22 @@ function renderFIDetails(fi) {
       <label class="fi-inline"><input type="checkbox" id="fi-tax-indexed"> Tax limits rise with inflation</label>
       <label class="field">Tax rate on FD &amp; savings interest while you work (%) <input type="number" id="fi-tax-work-rate" min="0" max="45" step="1"></label>
     </div>
+    <div class="fi-settings fi-bucket-settings" id="fi-bucket-settings"${taxSettings().order === "buckets" ? "" : " hidden"}>
+      <label class="field">Cash: years of spending <input type="number" id="fi-bk-cash" min="0" max="10" step="0.5" value="${taxSettings().buckets.cash}"></label>
+      <label class="field">Steady (FD, bonds): years <input type="number" id="fi-bk-steady" min="0" max="20" step="0.5" value="${taxSettings().buckets.steady}"></label>
+      <label class="field">Start filling Steady: years before you stop <input type="number" id="fi-bk-glide" min="0" max="15" step="1" value="${taxSettings().buckets.glide}"></label>
+      <label class="field">Bad year: equity down, or more than this % below its best <input type="number" id="fi-bk-drop" min="0" max="50" step="1" value="${taxSettings().buckets.drop}"></label>
+    </div>
+    <p class="muted small" id="fi-bucket-note"${taxSettings().order === "buckets" ? "" : " hidden"}>Buckets: you spend from Cash (your savings); each year Steady (FD, bonds) tops Cash back up, and equity and gold top Steady up only after a good year, so nothing is sold in a fall. Cash + Steady never take more than half your money. Before you stop, Steady fills up over your last working years.</p>
+    <div class="fi-settings fi-owner-settings">
+      <label class="fi-inline"><input type="checkbox" id="fi-tax-owner"${taxSettings().byOwner ? " checked" : ""}${taxSettings().on ? "" : " disabled"}> Tax each person separately: each owner of your holdings gets their own ₹1.25 lakh of tax-free equity gains and their own slab</label>
+      <label class="fi-inline"><input type="checkbox" id="fi-tax-harvest"${taxSettings().harvest ? " checked" : ""}${taxSettings().on ? "" : " disabled"}> Book tax-free equity gains every year (sell and buy back up to ₹1.25 lakh of gains per person)</label>
+    </div>
+    <p class="muted small" id="fi-owner-note">${(() => {
+      if (!taxSettings().byOwner) return "With this off, everything is taxed as yours, as before.";
+      const M = taxOwnerModel(true), keys = [...new Set((appData.investments || []).map(h => M.keyOf(h.owner)))];
+      return `Taxed separately: ${keys.map(k => `${escapeHtml(M.label(k))}${M.isHuf(k) ? " (HUF: slab without the ₹12 lakh rebate)" : ""}`).join(", ") || "you"}. Holdings with no owner, or owned by someone not marked “Separate taxpayer” on Family &amp; cover (a child), count as yours. Rent, pension and SCSS rows stay with you.`;
+    })()}</p>
     <p class="muted small fi-tax-note">While you work, Vault doesn't sell anything, so there's no tax on gains then. But FD and savings interest is taxed every year at your slab rate, even if you leave it where it is, and that tax slows how fast they grow. Use your top rate: 30% for income above ₹24L a year, or about 34% above ₹50L (10% surcharge). Equity isn't taxed until you sell it.</p>
     ${incomes.length ? `<div class="fi-checks"><div class="fi-checks-title">Stops when I stop working</div>${incomes.map(s => `<label><input type="checkbox" data-fi-work="${escapeHtml(String(s.id))}"${isWorkIncome(s) ? " checked" : ""}> ${escapeHtml(s.name || "")} <span class="muted">${fmtINR(effectiveAnnual(s))} a year, until ${s.end_year || "—"}</span></label>`).join("")}</div>` : ""}
     ${props.length ? `<div class="fi-checks"><div class="fi-checks-title">Property I'd sell to pay for living</div>${props.map(p => `<label><input type="checkbox" data-fi-prop="${escapeHtml(String(p.id))}"${propertyForFI(p) ? " checked" : ""}> ${escapeHtml(p.property || "Property")} <span class="muted">${fmtINR(p.current_value)}</span></label>`).join("")}</div>` : ""}`;
@@ -1872,6 +1929,11 @@ function renderFIDetails(fi) {
   }
   const wo = body.querySelector("#fi-withdraw-order"), ton = body.querySelector("#fi-tax-on"), tix = body.querySelector("#fi-tax-indexed"), twr = body.querySelector("#fi-tax-work-rate");
   if (wo) { wo.value = txs.order; wo.addEventListener("change", () => setA({ withdraw_order: wo.value })); }
+  const bk = (id, key, lo, hi) => { const el = body.querySelector(id); if (el) el.addEventListener("change", () => { const v = Number(el.value); if (el.value !== "" && v >= lo && v <= hi) setA({ [key]: v }); else toast(`Use a number from ${lo} to ${hi}.`); }); };
+  bk("#fi-bk-cash", "bucket_cash_years", 0, 10); bk("#fi-bk-steady", "bucket_steady_years", 0, 20); bk("#fi-bk-glide", "bucket_glide_years", 0, 15); bk("#fi-bk-drop", "bucket_bad_drop", 0, 50);
+  const tow = body.querySelector("#fi-tax-owner"), thv = body.querySelector("#fi-tax-harvest");
+  if (tow) tow.addEventListener("change", () => setA({ tax_by_owner: tow.checked }));
+  if (thv) thv.addEventListener("change", () => setA({ tax_harvest: thv.checked }));
   if (ton) { ton.checked = txs.on; ton.addEventListener("change", () => setA({ tax_on: ton.checked })); }
   if (tix) { tix.checked = txs.indexed; tix.disabled = !txs.on; tix.addEventListener("change", () => setA({ tax_slabs_indexed: tix.checked })); }
   if (twr) {
@@ -2776,7 +2838,7 @@ const TAX_RULES = {
   ltcg: 0.125, equityExempt: 125000, cess: 0.04, rebateUpTo: 1200000, npsTaxFree: 0.6,
   bands: [[400000, 0], [800000, 0.05], [1200000, 0.10], [1600000, 0.15], [2000000, 0.20], [2400000, 0.25], [Infinity, 0.30]]
 };
-const WITHDRAW_ORDERS = ["proportional", "fd_first", "equity_first"];
+const WITHDRAW_ORDERS = ["proportional", "fd_first", "equity_first", "tax_smart", "buckets"];
 function taxSettings() {
   const A = appData.assumptions || {};
   return {
@@ -2784,13 +2846,47 @@ function taxSettings() {
     indexed: A.tax_slabs_indexed !== false,
     workRate: hasValue(A.tax_work_rate) ? Math.max(0, Math.min(45, Number(A.tax_work_rate))) / 100 : 0.3,
     order: WITHDRAW_ORDERS.includes(A.withdraw_order) ? A.withdraw_order : "proportional",
-    inflation: (Number(A.inflation_pct) || 6) / 100
+    inflation: (Number(A.inflation_pct) || 6) / 100,
+    byOwner: A.tax_by_owner === true,                     // each person (Self, spouse, HUF, parents…) is taxed separately
+    harvest: A.tax_harvest === true,                      // book tax-free equity gains every year (sell and buy back)
+    buckets: {                                            // the "Buckets" order: Cash, Steady, Growth
+      cash: hasValue(A.bucket_cash_years) ? Math.max(0, Math.min(10, Number(A.bucket_cash_years))) : 2,
+      steady: hasValue(A.bucket_steady_years) ? Math.max(0, Math.min(20, Number(A.bucket_steady_years))) : 5,
+      glide: hasValue(A.bucket_glide_years) ? Math.max(0, Math.min(15, Number(A.bucket_glide_years))) : 5,
+      drop: hasValue(A.bucket_bad_drop) ? Math.max(0, Math.min(50, Number(A.bucket_bad_drop))) : 10
+    }
+  };
+}
+// Who pays tax on what when each person is taxed separately: holdings' owners map to your family list
+// (Family & cover). You, and anyone not marked "Separate taxpayer" (a minor child), count as "self"; an owner
+// who isn't in your family list is their own taxpayer.
+function taxOwnerModel(byOwner) {
+  const fam = appData.family || [];
+  const norm = (x) => String(x == null ? "" : x).trim().toLowerCase();
+  const me = fam.find(m => m.relation === "self");
+  const selfNames = new Set(["", "self", "me", "myself", "you"].concat(me && me.name ? [norm(me.name)] : []));
+  const yes = (v) => v === true || v === "true" || v === "yes";
+  const memberOf = (k) => (String(k).startsWith("m:") ? fam.find(x => "m:" + x.id === k) || null : null);
+  const keyOf = (name) => {
+    if (!byOwner) return "self";
+    const n = norm(name);
+    if (selfNames.has(n)) return "self";
+    const m = fam.find(x => norm(x.name) === n);
+    if (m) return m.relation === "self" || !yes(m.taxpayer) ? "self" : "m:" + m.id;
+    return "o:" + n;
+  };
+  return {
+    keyOf,
+    isEarner: (k) => k === "self" || !!(memberOf(k) && yes(memberOf(k).earns)),
+    isHuf: (k) => { const m = memberOf(k); return m ? m.relation === "huf" : /\bhuf\b/.test(String(k)); },
+    label: (k) => (k === "self" ? (me && me.name ? me.name : "You") : memberOf(k) ? memberOf(k).name : String(k).replace(/^o:/, ""))
   };
 }
 // Tax on income taxed at slab rates (new regime), after the Section 87A rebate, with 4% cess.
 // idx > 1 raises every limit (for "limits rise with inflation").
-function slabTax(taxable, idx = 1) {
-  if (!(taxable > 0) || taxable <= TAX_RULES.rebateUpTo * idx) return 0;
+function slabTax(taxable, idx = 1, o = null) {
+  if (!(taxable > 0)) return 0;
+  if (!(o && o.noRebate) && taxable <= TAX_RULES.rebateUpTo * idx) return 0;   // the 87A rebate is for individuals, not an HUF
   let tax = 0, prev = 0;
   for (const [top, rate] of TAX_RULES.bands) {
     const cap = top * idx;
@@ -2922,6 +3018,7 @@ function simulatePlan(opts = {}) {
   // Holdings that mature, are locked, are tax-free at maturity, stop new money, or are set aside for a family goal
   // get their own bucket: it pays its goal first, isn't spent on anything else while locked or set aside, and becomes
   // money you can use when it matures (no goal) or once its goal is paid.
+  const OWN = taxOwnerModel(taxOn && TX.byOwner);
   const goalSegs = new Map(expenses.filter(x => x.contrib_source === "goals").map(x => [String(x.id).replace(/^goal-/, ""), x]));
   const goalLastYear = (x) => { const sy = Number(x.start_year) || 0, ey = Number(x.end_year) || sy, ev = Number(x.every_years) || 0; return ev > 0 ? sy + Math.floor((ey - sy) / ev) * ev : sy; };
   const held = [];
@@ -2943,7 +3040,7 @@ function simulatePlan(opts = {}) {
       const b = { seg: null, name: h.entity || "Holding", role: goalSeg || rule.lock ? "held" : "liquid", part: 1, bal: v, cost: Math.max(0, cost), goalList,
         ret: hasValue(h.return_pct) ? Number(h.return_pct) / 100 : null, retFrom: hasValue(h.return_pct) ? null : pb, hold: h, parentB: pb, share,
         maturity: rule.matures, lock: rule.lock, contribUntil: rule.contribUntil, taxFree: rule.taxFree, goalSeg, goalLast: goalList.reduce((m, g) => Math.max(m, goalLastYear(g)), 0),
-        kind: rule.taxFree && rule.lock ? "free" : pb.kind, stable: false };
+        kind: rule.taxFree && rule.lock ? "free" : pb.kind, stable: false, owner: OWN.keyOf(h.owner) };
       if (b.kind === "interest" || b.kind === "free") b.cost = b.bal;
       pb.bal = Math.max(0, pb.bal - v);
       pb.cost = Math.max(0, pb.cost - (gainsKind ? Math.min(cost, pb.cost) : v));
@@ -2951,6 +3048,35 @@ function simulatePlan(opts = {}) {
       buckets.push(b); held.push(b);
     });
   });
+  // Tax each person separately: split each category by its holdings' owners, so each one gets their own
+  // ₹1.25L of tax-free equity gains and their own slab on interest. Plan-only contributions count as yours.
+  if (taxOn && TX.byOwner) buckets.slice().forEach(pb => {
+    if (!pb.seg || (pb.role !== "liquid" && pb.role !== "locked")) return;
+    const src = typeof holdingSourceFor === "function" ? holdingSourceFor(pb.seg) : null;
+    if (!src || src.tab !== "investments" || !(src.rows || []).length) return;
+    const cOf = (h) => (hasValue(h.annual_contribution_lakh) ? Number(h.annual_contribution_lakh) * 100000 : 0);
+    const val = {}, con = {};
+    src.rows.forEach(h => {
+      if (held.some(b => b.hold === h)) return;
+      const k = OWN.keyOf(h.owner);
+      val[k] = (val[k] || 0) + Number(h.current_value_lakh || 0) * 100000; con[k] = (con[k] || 0) + cOf(h);
+    });
+    const base = Math.max(contribAtYear(pb.seg, startYear) || 0, src.rows.reduce((t, h) => t + cOf(h), 0));
+    const R = base * (1 - (pb.carved || 0)), planOnly = Math.max(0, R - Object.values(con).reduce((t, v) => t + v, 0));
+    if (planOnly > 0.5) { con.self = (con.self || 0) + planOnly; if (!("self" in val)) val.self = 0; }
+    const keys = Object.keys(val);
+    if (keys.length <= 1) { pb.owner = keys[0] || "self"; return; }
+    const vt = keys.reduce((t, k) => t + val[k], 0), ct = keys.reduce((t, k) => t + (con[k] || 0), 0);
+    const main = keys.includes("self") ? "self" : keys.slice().sort((a, b) => val[b] - val[a])[0];
+    const bal = pb.bal, cost = pb.cost;
+    keys.forEach(k => {
+      const b = k === main ? pb : Object.assign({}, pb);
+      b.owner = k; b.bal = bal * (vt > 0 ? val[k] / vt : (k === main ? 1 : 0)); b.cost = cost * (vt > 0 ? val[k] / vt : (k === main ? 1 : 0));
+      b.cshare = ct > 0 ? (con[k] || 0) / ct : (k === main ? 1 : 0);
+      if (k !== main) buckets.push(b);
+    });
+  });
+  const ownerOf = (b) => b.owner || "self";
   // opts.trackDraws: also record, each year, how much is sold from each category (for "After FI: how to pull")
   const track = !!opts.trackDraws;
   const labelOf = (b) => {
@@ -2964,7 +3090,8 @@ function simulatePlan(opts = {}) {
   const usable = () => buckets.filter(b => usableRole(b.role));
   const usableTotal = () => usable().reduce((s, b) => s + b.bal, 0);
   const sumRole = (r) => buckets.filter(b => b.role === r).reduce((s, b) => s + b.bal, 0);
-  const liquidNamed = (re) => buckets.find(b => b.seg && b.role === "liquid" && !customCategoryOf(b.seg) && re.test(b.seg.name || ""));
+  const liquidNamedAll = (re) => buckets.filter(b => b.seg && b.role === "liquid" && !customCategoryOf(b.seg) && re.test(b.seg.name || ""));
+  const liquidNamed = (re) => { const all = liquidNamedAll(re); return all.find(b => ownerOf(b) === "self") || all[0]; };
   const equityB = liquidNamed(/\bequity\b/i);
   let fdB = liquidNamed(/\bfd\b|fixed\s*income/i);
   const savingsB = liquidNamed(SAVINGS_SEG_PATTERN) || fdB || buckets.find(b => b.role === "liquid") || null;
@@ -2990,7 +3117,52 @@ function simulatePlan(opts = {}) {
     if (TX.order === "equity_first") return [u.filter(b => b.kind === "equity"), u.filter(b => b.kind === "gains"), u.filter(fixedish)];
     return [u];
   };
-  const allocate = (W) => {
+  const gainFrac = (b) => (b.bal > 0 ? Math.max(0, (b.bal - b.cost) / b.bal) : 0);
+  const isCashB = (b) => !!b.isCash || !!(b.seg && !customCategoryOf(b.seg) && SAVINGS_SEG_PATTERN.test(b.seg.name || ""));
+  const fixedKind = (b) => b.kind === "interest" || b.kind === "free";
+  // Tax-smart: each person's tax-free equity gains first, then FD-type money, then gold-type (smallest gains first),
+  // then the rest of equity (smallest gains first)
+  const allocateTaxSmart = (W, pool, exGet) => {
+    const out = new Map();
+    let left = W;
+    const u = pool.filter(b => b.bal > 0.5);
+    const room = (b) => b.bal - (out.get(b) || 0);
+    const take = (b, w) => { w = Math.min(w, room(b), left); if (w > 0) { out.set(b, (out.get(b) || 0) + w); left -= w; } };
+    if (taxOn && exGet) {
+      const eqs = u.filter(b => b.kind === "equity" && gainFrac(b) > 0);
+      [...new Set(eqs.map(ownerOf))].forEach(o => {
+        let ex = exGet(o);
+        eqs.filter(b => ownerOf(b) === o).sort((a, b) => gainFrac(b) - gainFrac(a)).forEach(b => {
+          if (ex <= 1 || left <= 0) return;
+          const gf = gainFrac(b), w = Math.min(room(b), ex / gf);
+          take(b, w); ex -= w * gf;
+        });
+      });
+    }
+    const fixed = u.filter(fixedKind), ft = fixed.reduce((t, b) => t + room(b), 0);
+    if (left > 0 && ft > 0) { const amt = Math.min(left, ft); fixed.forEach(b => take(b, amt * room(b) / ft)); }
+    u.filter(b => b.kind === "gains").sort((a, b) => gainFrac(a) - gainFrac(b)).forEach(b => take(b, room(b)));
+    u.filter(b => b.kind === "equity").sort((a, b) => gainFrac(a) - gainFrac(b)).forEach(b => take(b, room(b)));
+    u.filter(b => !fixedKind(b) && b.kind !== "gains" && b.kind !== "equity").forEach(b => take(b, room(b)));
+    return out;
+  };
+  // Buckets: Cash (savings), Steady (FD, bonds, matured money), Growth (equity, gold)
+  const tiers = () => { const u = usable().filter(b => b.bal > 0.5); return { cash: u.filter(isCashB), steady: u.filter(b => !isCashB(b) && fixedKind(b)), growth: u.filter(b => !isCashB(b) && !fixedKind(b)) }; };
+  const allocate = (W, exGet) => {
+    if (TX.order === "tax_smart") return allocateTaxSmart(W, usable(), exGet);
+    if (TX.order === "buckets") {                         // spend Cash, then Steady; Growth only if both run out (tax-smart)
+      const t = tiers(), out = new Map();
+      let left = W;
+      [t.cash, t.steady].forEach(g => {
+        const tot = g.reduce((s2, b) => s2 + b.bal, 0);
+        if (left <= 0 || tot <= 0) return;
+        const amt = Math.min(left, tot);
+        g.forEach(b => out.set(b, amt * b.bal / tot));
+        left -= amt;
+      });
+      if (left > 0) allocateTaxSmart(left, t.growth, exGet).forEach((w, b) => out.set(b, (out.get(b) || 0) + w));
+      return out;
+    }
     const out = new Map();
     let left = W;
     spendGroups().forEach(g => {
@@ -3007,6 +3179,8 @@ function simulatePlan(opts = {}) {
   const overrides = {};
   if (opts.honourLocks) (appData.future_projections || []).forEach(r => { if (isLockedProjectionRow(r)) overrides[Number(r.year)] = r; });
   const flags = { rebalanced: false, unlocked: false };
+  const BK = TX.buckets;
+  let eqIdx = 1, eqPeak = 1, cashX = null;               // Buckets: equity's path so far (for "a bad year"), an extra Cash bucket if you have no savings
   const rows = [];
   let taxTotal = 0;
   for (let i = 0; i <= years; i++) {
@@ -3014,16 +3188,20 @@ function simulatePlan(opts = {}) {
     const working = stopAfter == null || year <= stopAfter;
     const retired = year > lastWork;                       // after the last year of work income
     const idx = taxOn && TX.indexed ? Math.pow(1 + TX.inflation, i) : 1;
-    let exemptLeft = TAX_RULES.equityExempt * idx;
+    const exLeft = {};                                   // each person's ₹1.25L of tax-free equity gains left this year
+    const exFor = (o) => (o in exLeft ? exLeft[o] : (exLeft[o] = TAX_RULES.equityExempt * idx));
+    const interestBy = {};                               // interest of people taxed at their own slab (not you)
+    let incomeNW = 0;
     let income = 0, pension = 0, expense = 0, contrib = 0, drawn = 0, unpaid = 0, leftover = 0, lateContrib = 0;
     let tax = 0, gainsTax = 0, incomeTax = 0, interestEarned = 0, otherTaxable = 0, fromGoals = 0;
     const drawList = [], evs = [], goalDue = {};
-    const equityGainsTax = (g) => { const t = Math.max(0, g - exemptLeft) * gainsTaxRate(); exemptLeft = Math.max(0, exemptLeft - g); return t; };
+    const equityGainsTax = (g, o = "self") => { const e = exFor(o); const t = Math.max(0, g - e) * gainsTaxRate(); exLeft[o] = Math.max(0, e - g); return t; };
     if (i > 0) {
       incomes.forEach(s => {
         if (!working && isWorkIncome(s) && !(keepInc && keepInc.has(String(s.id)))) return;
         const v = contribAtYear(s, year);
         income += v;
+        if (!isWorkIncome(s)) incomeNW += v;
         if (taxOn && retired && !isWorkIncome(s)) otherTaxable += v * rentShare(s);
       });
       expenses.forEach(s => {
@@ -3048,7 +3226,7 @@ function simulatePlan(opts = {}) {
         return yearRet[b.seg.id];
       };
       buckets.forEach(b => {
-        const c = working && b.seg ? contribAtYear(b.seg, year) * b.part * (1 - (b.carved || 0))
+        const c = working && b.seg ? contribAtYear(b.seg, year) * b.part * (1 - (b.carved || 0)) * (b.cshare != null ? b.cshare : 1)
           : working && b.hold && b.share > 0 && !b.released && (!b.contribUntil || year <= b.contribUntil) && (!b.maturity || year < b.maturity)
             ? contribAtYear(b.parentB.seg, year) * b.parentB.part * b.share : 0;
         contrib += c;
@@ -3056,8 +3234,9 @@ function simulatePlan(opts = {}) {
         if ((b.role === "retirement" || b.role === "locked") && flags.unlocked) { lateContrib += c; b.bal = 0; return; }
         let r = retFor(b);
         if (taxOn && b.kind === "interest") {
-          const earned = b.bal * r + c * r * 0.5;
-          if (retired) interestEarned += Math.max(0, earned);
+          const earned = b.bal * r + c * r * 0.5, o = ownerOf(b);
+          if (o !== "self" && !(OWN.isEarner(o) && !retired)) interestBy[o] = (interestBy[o] || 0) + Math.max(0, earned);   // their own slab
+          else if (retired) interestEarned += Math.max(0, earned);
           else { incomeTax += Math.max(0, earned) * TX.workRate; r *= (1 - TX.workRate); }
         }
         b.bal = b.bal * (1 + r) + c * (1 + r * 0.5);
@@ -3067,11 +3246,18 @@ function simulatePlan(opts = {}) {
       // Milestones: Equity → FD (a sale: gains are taxed), and PF/NPS unlock (part to spend, part to a pension annuity)
       if (rebalYr && year >= rebalYr && !flags.rebalanced) {
         if (equityB && fdB) {
-          let moved = equityB.bal;
-          if (taxOn) { const t = equityGainsTax(Math.max(0, equityB.bal - equityB.cost)); gainsTax += t; moved -= t; }
-          addTo(fdB, moved);
-          if (track) evs.push({ type: "rebalance", amount: moved, from: labelOf(equityB), to: labelOf(fdB) });
-          equityB.bal = 0; equityB.cost = 0;
+          const fds = liquidNamedAll(/\bfd\b|fixed\s*income/i);
+          liquidNamedAll(/\bequity\b/i).forEach(eb => {
+            let moved = eb.bal;
+            if (taxOn) { const t = equityGainsTax(Math.max(0, eb.bal - eb.cost), ownerOf(eb)); gainsTax += t; moved -= t; }
+            const dest = fds.find(f => ownerOf(f) === ownerOf(eb)) || fdB;
+            addTo(dest, moved);
+            if (track && moved > 0.5) {                      // one line per year, whoever owns it
+              const prev = evs.find(e => e.type === "rebalance" && e.from === labelOf(eb) && e.to === labelOf(dest));
+              if (prev) prev.amount += moved; else evs.push({ type: "rebalance", amount: moved, from: labelOf(eb), to: labelOf(dest) });
+            }
+            eb.bal = 0; eb.cost = 0;
+          });
         }
         flags.rebalanced = true;
       }
@@ -3099,7 +3285,7 @@ function simulatePlan(opts = {}) {
           let amt = b.bal;
           if (taxOn && (b.kind === "equity" || b.kind === "gains")) {
             const g = Math.max(0, b.bal - b.cost);
-            const t = b.kind === "equity" ? equityGainsTax(g) : g * gainsTaxRate();
+            const t = b.kind === "equity" ? equityGainsTax(g, ownerOf(b)) : g * gainsTaxRate();
             gainsTax += t; amt -= t;
           }
           if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet);
@@ -3111,7 +3297,7 @@ function simulatePlan(opts = {}) {
       }
       if (lateContrib) { if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet); addTo(fdB, lateContrib); }
       if (held.length) {
-        const saleTax = (b, g) => (!taxOn || g <= 0 ? 0 : b.kind === "equity" ? equityGainsTax(g) : b.kind === "gains" ? g * gainsTaxRate() : 0);
+        const saleTax = (b, g) => (!taxOn || g <= 0 ? 0 : b.kind === "equity" ? equityGainsTax(g, ownerOf(b)) : b.kind === "gains" ? g * gainsTaxRate() : 0);
         held.forEach(b => {
           if (b.released || !b.maturity || year < b.maturity || b.matured) return;
           b.matured = true;
@@ -3152,36 +3338,90 @@ function simulatePlan(opts = {}) {
           if (!b.released && !b.goalSeg && b.role === "held" && (!b.lock || b.matured)) b.role = "liquid";
         });
       }
+      if (TX.order === "buckets") {
+        // Equity's year: a bad year is a fall, or more than BK.drop% below its best so far. Then nothing is sold from Growth.
+        const eqR = equityB ? retFor(equityB) : defaultRet;
+        eqIdx *= 1 + eqR; eqPeak = Math.max(eqPeak, eqIdx);
+        const good = eqR >= 0 && eqIdx >= eqPeak * (1 - BK.drop / 100);
+        const sum = (g) => g.reduce((t2, b) => t2 + b.bal, 0);
+        const steadyDest = () => fdB || (fdB = extra("liquid", "Steady money (FD/bonds)", defaultRet));
+        const cashDest = () => (savingsB && isCashB(savingsB) ? savingsB : (cashX || (cashX = Object.assign(extra("liquid", "Cash", 0.04), { isCash: true }))));
+        const sellGrowth = (G, growth) => {
+          if (!(G > 1) || !growth.length) return 0;
+          const amounts = allocateTaxSmart(G, growth, exFor);
+          let t2 = 0;
+          if (taxOn) {
+            const eqG = {};
+            amounts.forEach((w, b) => { const g = gainIn(b, w); if (b.kind === "equity") eqG[ownerOf(b)] = (eqG[ownerOf(b)] || 0) + g; else if (b.kind === "gains") t2 += g * gainsTaxRate(); });
+            Object.keys(eqG).forEach(o => { t2 += equityGainsTax(eqG[o], o); });
+          }
+          let sold = 0;
+          amounts.forEach((w, b) => { const f = b.bal > 0 ? Math.min(1, w / b.bal) : 0; b.cost = Math.max(0, b.cost * (1 - f)); b.bal = Math.max(0, b.bal - w); sold += w; });
+          gainsTax += t2;
+          return Math.max(0, sold - t2);
+        };
+        const t = tiers();
+        const needNow = Math.max(0, expense - incomeNW - pension - fromGoals);
+        const cap = 0.5 * usableTotal();                 // Cash + Steady never more than half your money: the rest keeps growing
+        if (!retired) {                                   // before you stop: fill Steady over your last few working years
+          const left = lastWork - year + 1;
+          if (BK.glide > 0 && left >= 1 && left <= BK.glide && good) {
+            const target = Math.min(cap, (BK.cash + BK.steady) * needNow * Math.pow(1 + TX.inflation, left));
+            const net = sellGrowth(Math.max(0, (target - sum(t.cash) - sum(t.steady)) / left), t.growth);
+            if (net > 1) { addTo(steadyDest(), net); if (track) evs.push({ type: "glide", amount: net, to: labelOf(fdB) }); }
+          }
+        } else {
+          const cashT = Math.min(cap, BK.cash * needNow), steadyT = Math.max(0, Math.min(cap - cashT, BK.steady * needNow));
+          const gap = Math.max(0, cashT - sum(t.cash)) + Math.max(0, steadyT - sum(t.steady));
+          if (good) {
+            const net = sellGrowth(gap, t.growth);
+            if (net > 1) { addTo(steadyDest(), net); if (track) evs.push({ type: "refill", amount: net, to: labelOf(fdB) }); }
+          } else if (track && gap > 1) evs.push({ type: "badyear", amount: gap, drop: Math.round((1 - eqIdx / eqPeak) * 100) });
+          const t2 = tiers(), st = t2.steady, stTot = sum(st), move = Math.min(stTot, Math.max(0, cashT - sum(t2.cash)));
+          if (move > 1) {                                 // Steady tops up Cash (no tax: it's FD-type money)
+            st.forEach(b => { const w = move * b.bal / stTot; const f = Math.min(1, w / b.bal); b.cost = Math.max(0, b.cost * (1 - f)); b.bal -= w; });
+            addTo(cashDest(), move);
+            if (track) evs.push({ type: "tocash", amount: move, to: labelOf(cashDest()) });
+          }
+        }
+      }
       // After you stop working: slab tax on interest, pension and other income, paid from this year's cash
       let slab = 0;
       if (taxOn && retired) { slab = slabTax(interestEarned + otherTaxable, idx); incomeTax += slab; }
+      if (taxOn) Object.keys(interestBy).forEach(o => {   // each other person's interest, at their own slab (an HUF gets no rebate)
+        const t2 = slabTax(interestBy[o], idx, OWN.isHuf(o) ? { noRebate: true } : null);
+        slab += t2; incomeTax += t2;
+      });
       // Cash flow for the year
       const net = income + pension + fromGoals - expense - contrib - slab;
       if (net < 0) {
         const need = -net, have = usableTotal();
         const taxOf = (amounts) => {
           if (!taxOn) return 0;
-          let eq = 0, other = 0;
-          amounts.forEach((w, b) => { if (b.kind === "equity") eq += gainIn(b, w); else if (b.kind === "gains") other += gainIn(b, w); });
-          return (Math.max(0, eq - exemptLeft) + other) * gainsTaxRate();
+          const eq = {};
+          let other = 0;
+          amounts.forEach((w, b) => { if (b.kind === "equity") eq[ownerOf(b)] = (eq[ownerOf(b)] || 0) + gainIn(b, w); else if (b.kind === "gains") other += gainIn(b, w); });
+          let tt = other;
+          Object.keys(eq).forEach(o => { tt += Math.max(0, eq[o] - exFor(o)); });
+          return tt * gainsTaxRate();
         };
         // Sell enough to pay the expenses and the tax on the gains sold
         let W = Math.min(need, have);
-        if (taxOn) for (let k = 0; k < 12; k++) { const next = Math.min(have, need + taxOf(allocate(W))); if (Math.abs(next - W) < 1) { W = next; break; } W = next; }
-        const amounts = allocate(W);
+        if (taxOn) for (let k = 0; k < 12; k++) { const next = Math.min(have, need + taxOf(allocate(W, exFor))); if (Math.abs(next - W) < 1) { W = next; break; } W = next; }
+        const amounts = allocate(W, exFor);
         const t = taxOf(amounts);
         if (track) {
-          let eqG = 0;
-          amounts.forEach((w, b) => { if (b.kind === "equity") eqG += gainIn(b, w); });
-          const eqTax = taxOn ? Math.max(0, eqG - exemptLeft) * gainsTaxRate() : 0;
+          const eqG = {};
+          amounts.forEach((w, b) => { if (b.kind === "equity") eqG[ownerOf(b)] = (eqG[ownerOf(b)] || 0) + gainIn(b, w); });
+          const eqTax = (o) => (taxOn ? Math.max(0, (eqG[o] || 0) - exFor(o)) * gainsTaxRate() : 0);
           amounts.forEach((w, b) => {
             if (!(w > 0.5)) return;
-            const g = gainIn(b, w);
-            const tx = !taxOn ? 0 : b.kind === "equity" ? (eqG > 0 ? eqTax * g / eqG : 0) : b.kind === "gains" ? g * gainsTaxRate() : 0;
+            const g = gainIn(b, w), o = ownerOf(b);
+            const tx = !taxOn ? 0 : b.kind === "equity" ? (eqG[o] > 0 ? eqTax(o) * g / eqG[o] : 0) : b.kind === "gains" ? g * gainsTaxRate() : 0;
             drawList.push({ key: keyOf(b), name: labelOf(b), kind: b.kind, amount: w, gain: g, tax: tx, before: b.bal });
           });
         }
-        if (taxOn) { let eq = 0; amounts.forEach((w, b) => { if (b.kind === "equity") eq += gainIn(b, w); }); exemptLeft = Math.max(0, exemptLeft - eq); }
+        if (taxOn) { const eq = {}; amounts.forEach((w, b) => { if (b.kind === "equity") eq[ownerOf(b)] = (eq[ownerOf(b)] || 0) + gainIn(b, w); }); Object.keys(eq).forEach(o => { exLeft[o] = Math.max(0, exFor(o) - eq[o]); }); }
         amounts.forEach((w, b) => { const f = b.bal > 0 ? Math.min(1, w / b.bal) : 0; b.cost = Math.max(0, b.cost * (1 - f)); b.bal = Math.max(0, b.bal - w); });
         gainsTax += t;
         drawn = W;
@@ -3189,6 +3429,16 @@ function simulatePlan(opts = {}) {
       } else if (net > 0 && A.leftover === "savings" && savingsB) {
         addTo(savingsB, net);
         leftover = net;
+      }
+      if (taxOn && TX.harvest) {                           // sell and buy back up to each person's tax-free ₹1.25L of equity gains
+        const eqs = buckets.filter(b => b.kind === "equity" && b.bal > b.cost + 1 && (usableRole(b.role) || b.role === "held"));
+        [...new Set(eqs.map(ownerOf))].forEach(o => {
+          const mine = eqs.filter(b => ownerOf(b) === o), g = mine.reduce((t2, b) => t2 + (b.bal - b.cost), 0), book = Math.min(g, exFor(o));
+          if (book <= 1) return;
+          mine.forEach(b => { b.cost += book * (b.bal - b.cost) / g; });
+          exLeft[o] = exFor(o) - book;
+          if (track) evs.push({ type: "harvest", owner: OWN.label(o), amount: book });
+        });
       }
     }
     tax = gainsTax + incomeTax;
@@ -3378,8 +3628,9 @@ function fiFixes(fi) {
     tryFix(`Save the income left over before you stop (${fmtINR(surplus.income - surplus.expense - surplus.contrib)} in ${surplus.year}) instead of treating it as spent`,
       { assumptions: { leftover: "savings" } }, { apply: { leftover: "savings" } });
   }
-  const ORDER_TEXT = { fd_first: "Spend FD & savings first, so your equity keeps growing for longer", proportional: "Spend a bit of everything, in proportion", equity_first: "Spend equity first" };
-  for (const o of ["fd_first", "proportional", "equity_first"]) {
+  const ORDER_TEXT = { fd_first: "Spend FD & savings first, so your equity keeps growing for longer", proportional: "Spend a bit of everything, in proportion", equity_first: "Spend equity first",
+    tax_smart: "Spend tax-smart: each person's tax-free gains first, then FD, then gold, then equity", buckets: "Use buckets: 2 years in cash, 5 in FD/bonds, refill from equity only after good years" };
+  for (const o of ["fd_first", "proportional", "equity_first", "tax_smart", "buckets"]) {
     if (o !== tx.order && tryFix(ORDER_TEXT[o], { assumptions: { withdraw_order: o } }, { apply: { withdraw_order: o } }) != null) break;
   }
   if (moves) {
@@ -3447,7 +3698,7 @@ function fiFixes(fi) {
 // The settings a "Use this" button can change: their names as you see them, and how to show a value
 const FI_FIX_LABELS = {
   leftover: { name: "Money left over each year, before you stop", show: (v) => (v === "savings" ? "Add to my savings" : "Treat as spent") },
-  withdraw_order: { name: "Spend first, when income falls short", show: (v) => ({ fd_first: "FD & savings first", equity_first: "Equity first" }[v] || "A bit of everything (in proportion)") },
+  withdraw_order: { name: "Spend first, when income falls short", show: (v) => ({ fd_first: "FD & savings first", equity_first: "Equity first", tax_smart: "Tax-smart", buckets: "Buckets (cash · steady · growth)" }[v] || "A bit of everything (in proportion)") },
   rebalance_year: { name: "Year your equity moves to FD (Future tab)", show: (v) => String(Number(v) || 2049) },
   years: { name: "Years to project (Future tab)", show: (v) => { const n = Number(v) || 40; return `${n} years, until ${new Date().getFullYear() + n}`; } },
   fi_property_use: {
