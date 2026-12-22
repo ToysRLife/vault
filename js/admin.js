@@ -17,12 +17,12 @@
   const OWNER = String(window.VAULT_ADMIN_EMAIL || "").trim().toLowerCase();
   // The same tables as CSV_SCHEMAS in js/app.js
   const TABLES = ["investments", "loans", "real_estate", "transactions", "planned_budget", "future_projections", "reward_targets",
-    "projection_segments", "projection_segment_yearly", "actual_overrides", "taxonomy", "goals", "nw_snapshots", "income_received"];
+    "projection_segments", "projection_segment_yearly", "actual_overrides", "taxonomy", "goals", "nw_snapshots", "income_received", "family", "policies"];
   const TABLE_LABELS = {
     investments: "Investments", loans: "Loans", real_estate: "Real estate", transactions: "Transactions",
     planned_budget: "Budget", future_projections: "Future: year totals", reward_targets: "Card rewards",
     projection_segments: "Future: income, investments and expenses", projection_segment_yearly: "Future: per-year changes",
-    actual_overrides: "Plan vs actual changes", taxonomy: "Categories", goals: "Goals", nw_snapshots: "Net worth history",
+    actual_overrides: "Plan vs actual changes", taxonomy: "Categories", goals: "Goals", family: "Family", policies: "Insurance policies", nw_snapshots: "Net worth history",
     income_received: "Money received"
   };
   const BATCH_MAX = 400;

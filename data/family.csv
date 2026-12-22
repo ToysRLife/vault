@@ -1,0 +1,8 @@
+id,name,relation,birth_year,earns,earns_until,income_ids,taxpayer,notes
+1,Self,self,1984,true,,"1,2",true,Sample
+2,Asha,spouse,1986,false,,,true,Sample
+3,Riya,child,2015,false,,,false,Sample
+4,Kabir,child,2019,false,,,false,Sample
+5,Ramesh,parent,1956,false,,,true,Sample
+6,Sunita,parent,1959,false,,,true,Sample
+7,HUF,huf,,false,,,true,Sample
