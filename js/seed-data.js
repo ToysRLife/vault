@@ -3,18 +3,18 @@
  * Do NOT commit your personal data to this file if pushing to a public repo.
  */
 window.EMBEDDED_SEED = {
-  investments: `id,entity,term,category,expiry,invested_lakh,current_value_lakh,annual_contribution_lakh,realized_profit_lakh,owner,client_id,policy_number,due_date,notes
-1,Equity Mutual Fund,Long Term,Equity,2030,5,7,0.4,0,,,,,Sample
-2,Direct Stocks,Long Term,Equity,,3,5,0.1,0,,,,,Sample
-3,PPF,Long Term,FD,2035,3,5,1,0,,,,2035,Sample
-4,SSY,Long Term,FD,2040,2,3,0.5,0,,,,2040,Sample
-5,Fixed Deposit,Mid Term,FD,2028,2,2.2,0,0,,,,2028,Sample
-6,Gold Jewellery,Long Term,Gold,,2,4,0,0,,,,,Sample - 30 g 22K
-7,Sovereign Gold Bond,Long Term,Gold,2028,1,2,0.1,0,,,,,Sample - 12 units
-8,Provident Fund,Retirement,Retirement,2046,10,10,1.2,0,,,,,Sample
-9,NPS,Retirement,Retirement,2049,2,2.5,0.3,0,,,,,Sample
-10,ULIP,Mid Term,Equity,2029,1,1.2,0.1,0,,,,,Sample
-11,Savings Account,Short Term,Savings,,1.5,1.5,0,0,,,,,Sample - bank savings balance
+  investments: `id,entity,term,category,expiry,invested_lakh,current_value_lakh,annual_contribution_lakh,realized_profit_lakh,owner,client_id,policy_number,due_date,notes,lock,contrib_until,tax_free,goal_id
+1,Equity Mutual Fund,Long Term,Equity,2030,5,7,0.4,0,,,,,Sample,,,,
+2,Direct Stocks,Long Term,Equity,,3,5,0.1,0,,,,,Sample,,,,
+3,PPF,Long Term,FD,2035,3,5,1,0,,,,2035,Sample,maturity,,yes,
+4,SSY,Long Term,FD,2037,2,3,0.5,0,,,,2040,Sample,ssy,2031,yes,1
+5,Fixed Deposit,Mid Term,FD,2028,2,2.2,0,0,,,,2028,Sample,,,,3
+6,Gold Jewellery,Long Term,Gold,,2,4,0,0,,,,,Sample - 30 g 22K,,,,
+7,Sovereign Gold Bond,Long Term,Gold,2028,1,2,0.1,0,,,,,Sample - 12 units,,,yes,
+8,Provident Fund,Retirement,Retirement,2046,10,10,1.2,0,,,,,Sample,,,,
+9,NPS,Retirement,Retirement,2049,2,2.5,0.3,0,,,,,Sample,,,,
+10,ULIP,Mid Term,Equity,2029,1,1.2,0.1,0,,,,,Sample,,,,
+11,Savings Account,Short Term,Savings,,1.5,1.5,0,0,,,,,Sample - bank savings balance,,,,
 `,
   income_received: `id,date,source,amount,account,notes
 1,2026-12-01,Salary,125000,Savings Account,Sample

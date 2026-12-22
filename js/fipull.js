@@ -94,7 +94,7 @@
         <div class="pull-figs">
           <div class="pull-fig"><span class="muted">You spend</span><b>${M(first.expense, fy)}</b></div>
           <div class="pull-fig"><span class="muted">Income still coming</span>${first.income > 0.5 ? `<b>${M(first.income, fy)}</b>${incWhat ? `<span class="muted small">${esc(incWhat)}</span>` : ""}` : `<b>None</b><span class="muted small">no rent or pension yet</span>`}</div>
-          <div class="pull-fig pull-fig-main"><span class="muted">You pull from investments</span><b>${M(p1, fy)}</b><span class="muted small">${S.perMonth ? `${fmtINR(p1 / dv(fy))} a year` : `${fmtINR(p1 / 12 / dv(fy))} a month`}</span></div>
+          <div class="pull-fig pull-fig-main"><span class="muted">You pull from investments</span><b>${M(p1, fy)}</b><span class="muted small">${S.perMonth ? `${fmtINR(p1 / dv(fy))} a year` : `${fmtINR(p1 / 12 / dv(fy))} a month`}</span>${first.fromGoals > 0.5 ? `<span class="muted small">+ ${M(first.fromGoals, fy)} from money set aside</span>` : ""}</div>
           <div class="pull-fig"><span class="muted">Tax on what you sell</span><b>${M(t1, fy)}</b>${first.incomeTax > 1 ? `<span class="muted small">+ ${M(first.incomeTax, fy)} on interest, pension</span>` : ""}</div>
         </div>
         ${S.real ? `<p class="muted small pull-real">In today's money. In ${fy} you'd actually pull ${fmtINR(p1 / k)} ${S.perMonth ? "a month" : "a year"}.</p>` : ""}
@@ -113,7 +113,12 @@
       if (e.type === "unlock") steps.push(`${when} <b>PF/NPS unlocks</b> (${fmtINR(e.total)}): ${e.toPension > 0.5 ? `${fmtINR(e.toPension)} buys a pension (about ${fmtINR(e.toPension * e.pensionRate)} a year) and ` : ""}${fmtINR(e.lump)} moves to ${esc(e.to)}, which you then spend from like the rest.`);
       else if (e.type === "rebalance") steps.push(`${when} your <b>${esc(e.from)} moves to ${esc(e.to)}</b> (${fmtINR(e.amount)} after tax), as set in FI details, so pulls come from there after that.`);
       else if (e.type === "locked") steps.push(`${when} <b>${esc(e.name)} unlocks</b>: ${fmtINR(e.amount)} moves to ${esc(e.to)}.`);
+      else if (e.type === "mature") steps.push(`${when} <b>${esc(e.name)} matures</b>: ${fmtINR(e.amount)}, ${/^kept for/.test(e.to) ? esc(e.to) : `moves to ${esc(e.to)}`}.`);
     }));
+    // goals paid from money set aside: one line per goal
+    const paid = {};
+    cur.post.forEach((r) => (r.events || []).filter((e) => e.type === "goal").forEach((e) => { const k = e.name + "|" + e.from; if (!paid[k]) paid[k] = { name: e.name, from: e.from, first: r.year, amount: 0 }; paid[k].amount += e.amount; }));
+    Object.values(paid).forEach((g) => steps.push(`From <b>${g.first}</b>, <b>${esc(g.name)}</b> is paid first from ${esc(g.from)}, the money you set aside for it (${fmtINR(g.amount)} in all), so it isn't taken from the rest.`));
     if (taxSettings().on) steps.push(`<b>Tax:</b> equity gains up to ₹1.25 lakh a year are tax-free, so sell equity in different years rather than all at once. Other gains (gold, property, business) pay 12.5% + cess, and FD interest and pension pay slab rates (nothing up to ₹12 lakh of income). After FI you'd pay about ${fmtINR(cur.tax)} in tax in all.`);
     const lastsTxt = cur.short ? `<span class="text-danger">runs short in ${cur.short.year}${ageIn(cur.short.year) != null ? ` (${ageTxt(cur.short.year)})` : ""}</span>` : `<span class="text-success">lasts to ${cur.end.year}</span>, with ${fmtINR(cur.end.usable)} you can use left`;
     // ---- compare the three orders
@@ -137,7 +142,7 @@
       : `<b>${esc(orderOf(best.order).name)}</b> works better for you than your plan's order${best.fiStop != null && (list.find((x) => x.order === mine).fiStop == null || best.fiStop < list.find((x) => x.order === mine).fiStop) ? `: FI in ${best.fiStop + 1}` : ""}.`;
     // ---- table
     const shown = S.all ? cur.post : cur.post.slice(0, 10);
-    const evTxt = (r) => (r.events || []).map((e) => (e.type === "unlock" ? "PF/NPS unlocks" : e.type === "rebalance" ? `${e.from} → ${e.to}` : `${e.name} unlocks`)).join(" · ");
+    const evTxt = (r) => (r.events || []).map((e) => (e.type === "unlock" ? "PF/NPS unlocks" : e.type === "rebalance" ? `${e.from} → ${e.to}` : e.type === "mature" ? `${e.name} matures` : e.type === "goal" ? `${e.name} from ${e.from}` : e.type === "freed" ? `${e.from} paid: rest of ${e.name} free to use` : `${e.name} unlocks`)).join(" · ");
     const head = `<tr><th>Year</th><th class="num">You spend</th><th class="num">Income</th><th class="num">Pull</th>${cats.map((c) => `<th class="num"><span class="pull-dot" style="background:${c.color}"></span>${esc(c.name)}</th>`).join("")}<th class="num">Tax</th><th class="num">Money left</th></tr>`;
     const body = shown.map((r) => `<tr class="${r.unpaid > 0 ? "pull-short" : ""}">
         <td><b>${r.year}</b>${ageIn(r.year) != null ? ` <span class="muted small">${ageIn(r.year)}</span>` : ""}${evTxt(r) ? `<span class="pull-ev">${esc(evTxt(r))}</span>` : ""}${r.unpaid > 0 ? `<span class="pull-ev text-danger">short ${M(r.unpaid, r.year)}</span>` : ""}</td>

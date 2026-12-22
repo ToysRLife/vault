@@ -2300,3 +2300,6 @@ input:focus, select:focus, textarea:focus {
 .goal-seg-row td.policy-seg-cell .policy-seg-sub { white-space: normal; }
 .goal-table td.num { white-space: normal; }
 .goal-table td.num .fam-sub { white-space: normal; }
+.goal-aside { display: block; font-size: 11.5px; color: var(--accent); margin-top: 3px; }
+.goal-table td { white-space: normal; }
+.goal-table td.actions { white-space: nowrap; }

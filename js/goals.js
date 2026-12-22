@@ -160,10 +160,22 @@
       (appData.projection_segments || []).filter((x) => x.type === "expense" && !/^(policies|goals)/.test(String(x.contrib_source || "")) && String(x.category || "") === cat && effectiveAnnual(x) > 0)
         .forEach((x) => { const e = num(x.end_year) || 9999, st = num(x.start_year) || 0; if (st <= s.last && e >= s.first) warn.push(`“${esc(x.name)}” (${R(effectiveAnnual(x) / 12)} a month until ${esc(x.end_year || "—")}) runs during ${esc(nameOf(g))} (${s.first}–${s.last}). If it's school fees, end it the year before college starts so the two aren't counted together.`); });
     });
+    // Money set aside for each goal (Investments → ✎ "Set aside for") and how much of the goal it pays in your plan
+    const linked = (g) => (appData.investments || []).filter((h) => String(h.goal_id || "") === String(g.id));
+    const paidBy = {};
+    if (gs.some((g) => linked(g).length)) {
+      try { simulatePlan({ payOffLoans: true, trackDraws: true }).forEach((r) => (r.events || []).forEach((e) => { if (e.type === "goal") paidBy[e.goalId] = (paidBy[e.goalId] || 0) + e.amount; })); } catch (e) { /* shown without it */ }
+    }
+    const setAsideTxt = (g, occ) => {
+      const hs = linked(g);
+      if (!hs.length) return "";
+      const now = hs.reduce((t, h) => t + num(h.current_value_lakh) * 100000, 0), total = occ.reduce((t, o) => t + o.amount, 0), paid = paidBy[String(g.id)] || 0;
+      return `<span class="goal-aside">Set aside: ${hs.map((h) => esc(h.entity)).join(", ")} (${fmtINR(now)} now)${yes(g.in_plan) && total ? ` · pays ${fmtINR(paid)} of ${fmtINR(total)} (${Math.round(paid / total * 100)}%)` : ""}</span>`;
+    };
     const rows = gs.slice().sort((a, b) => (schedule(a).first || 9999) - (schedule(b).first || 9999)).map((g) => {
       const occ = occurrences(g), m = memberOf(g), k = kindOf(g);
       return `<tr data-goal="${esc(g.id)}">
-        <td><span class="goal-dot" style="background:${k.color}"></span><b>${esc(nameOf(g))}</b><span class="fam-sub">${esc(k.label)}${g.notes ? ` · ${esc(g.notes)}` : ""}</span></td>
+        <td><span class="goal-dot" style="background:${k.color}"></span><b>${esc(nameOf(g))}</b><span class="fam-sub">${esc(k.label)}${g.notes ? ` · ${esc(g.notes)}` : ""}</span>${setAsideTxt(g, occ)}</td>
         <td>${m ? esc(nameOfM(m)) : `<span class="muted">—</span>`}</td>
         <td>${esc(whenText(g))}</td>
         <td class="num">${lakhTxt(g.cost_lakh)}${g.kind === "college" ? " a year" : ""}<span class="fam-sub">rises ${inflOf(g)}%${g.kind === "car" && num(g.resale_pct) ? ` · less ${num(g.resale_pct)}% resale` : ""}</span></td>
@@ -185,7 +197,7 @@
         <div class="table-scroll"><table class="data-table fam-table goal-table">
           <thead><tr><th>Goal</th><th>For</th><th>When</th><th class="num">Cost today</th><th class="num">First time</th><th class="num">In all</th><th>In plan, under</th><th></th></tr></thead>
           <tbody>${rows}</tbody></table></div>
-        <p class="muted small">Costs are in today's money and rise each year by their own rate; "First time" and "In all" are what you'd actually pay then. Goals in your plan show in Planned Expenses under the category shown, and your FI number, Road to FI and After FI include them.</p>
+        <p class="muted small">Costs are in today's money and rise each year by their own rate; "First time" and "In all" are what you'd actually pay then. To pay a goal from money you've set aside (SSY for college, an FD for a wedding…), open the holding on the Investments tab (✎) and pick the goal under "Set aside for". Goals in your plan show in Planned Expenses under the category shown, and your FI number, Road to FI and After FI include them.</p>
       </div>
       ${all.length ? `<div class="card"><div class="card-head"><h3>Your big costs over the years</h3><span class="muted small">what you'd pay each year</span></div><div class="goal-chart"><canvas id="chart-goals"></canvas></div></div>` : ""}`;
     if (all.length) drawChart(inPlan);
@@ -286,5 +298,5 @@
     };
   }
 
-  window.VaultGoals = { render, syncGoalSegments, occurrences, schedule };
+  window.VaultGoals = { render, syncGoalSegments, occurrences, schedule, nameOf };
 })();
