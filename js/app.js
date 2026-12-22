@@ -316,7 +316,7 @@ const CSV_SCHEMAS = {
   nw_snapshots: ["id","date","net_worth","total_assets","total_liabilities","notes"],
   income_received: ["id","date","source","amount","account","notes"],
   family: ["id","name","relation","birth_year","earns","earns_until","income_ids","taxpayer","notes"],
-  policies: ["id","type","plan_type","name","insurer","cover_lakh","deductible_lakh","members","premium","premium_growth_pct","renewal_month","start_year","end_year","in_plan","after_work_premium","nominee","notes"]
+  policies: ["id","type","plan_type","name","insurer","cover_lakh","deductible_lakh","members","premium","premium_growth_pct","renewal_month","start_year","end_year","in_plan","after_work_premium","nominee","plan_category","notes"]
 };
 
 function exportTable(name) {
@@ -2170,6 +2170,7 @@ function renderPlannedExpenses() {
             ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change on Family &amp; cover</a>` : `<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>`}
           </div>
         </div>
+        ${items.some(isPolicySeg) ? policyOverlapNote() : ""}
         <div class="table-scroll">
           <table class="data-table seg-table">
             <thead><tr>
@@ -3333,15 +3334,21 @@ function yearToggleBtn(s) {
 function yearDetailRow(s, colspan) {
   return String(s.id) === String(expandedSegmentId) ? `<tr class="seg-detail-row"><td colspan="${colspan}">${renderYearDetail(s)}</td></tr>` : "";
 }
+// A premium from Family & cover that one of your own lines may already pay
+function policyOverlapNote() {
+  const o = window.VaultFamily && VaultFamily.overlaps ? VaultFamily.overlaps() : null;
+  if (!o) return "";
+  return `<p class="fam-flag warn policy-overlap">Counted twice? ${o.lines.map(l => `“${escapeHtml(l.name)}”`).join(", ")} may already pay ${o.pols.length === 1 ? "this premium" : "these premiums"}. <a href="#" data-goto-family>Fix it on Family &amp; cover</a></p>`;
+}
 // Rows made from your insurance policies (Family & cover): shown, not edited here
 function isPolicySeg(s) { return /^policies/.test(String(s.contrib_source || "")); }
 function policySegRow(s) {
   const after = s.contrib_source === "policies-after-work";
   return `<tr data-seg-id="${escapeHtml(String(s.id))}" class="seg-base-row policy-seg-row">
-    <td class="name-cell"><span class="policy-seg-name">${escapeHtml(s.name || "")}</span> <a href="#" class="rule-tag" data-goto-family title="Change it on the Family &amp; cover tab">from your policies</a></td>
+    <td class="name-cell policy-seg-cell"><span class="policy-seg-name">${escapeHtml(s.name || "")}</span> <a href="#" class="rule-tag" data-goto-family title="Change it on the Family &amp; cover tab">from your policies</a><span class="policy-seg-sub">${escapeHtml(s.notes || "")}</span></td>
     <td class="num">${toLakh(s.monthly_amount, 3)}</td><td class="num">${toLakh(s.annual_amount)}</td><td class="num">${Number(s.yoy_growth_pct || 0)}</td>
     <td class="num">${after ? "after work" : (s.start_year || "")}</td><td class="num">${s.end_year || ""}</td>
-    <td class="muted small">${escapeHtml(s.notes || "")}</td><td></td></tr>`;
+    <td class="muted small">From Family &amp; cover</td><td></td></tr>`;
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest("[data-goto-family]");

@@ -14,7 +14,13 @@
   const HEALTH = { floater: "Family floater", individual: "Individual", topup: "Top-up", super_topup: "Super top-up", employer: "Employer group" };
   const TYPES = { health: "Health", term: "Term life", accident: "Personal accident", disability: "Disability income", critical: "Critical illness" };
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const POL_CAT = "Insurance (your policies)";
+  // Premium rows go into one of your own Planned Expenses categories: the one picked on the policy, else your "Insurance" category
+  const expCats = () => [...new Set((appData.projection_segments || []).filter((s) => s.type === "expense" && !/^policies/.test(String(s.contrib_source || ""))).map((s) => String(s.category || "").trim()).filter(Boolean))];
+  function defaultCat(p) {
+    const cats = expCats(), find = (re) => cats.find((c) => re.test(c));
+    return find(/insur/i) || (p.type === "health" && find(/^health/i)) || "Insurance";
+  }
+  const catOf = (p) => String(p.plan_category || "").trim() || defaultCat(p);
   const $f = (s, c = document) => c.querySelector(s);
   const esc = (s) => escapeHtml(String(s == null ? "" : s));
   const y0 = () => new Date().getFullYear();
@@ -35,6 +41,12 @@
   const growthOf = (p) => (p.premium_growth_pct !== "" && p.premium_growth_pct != null && !isNaN(Number(p.premium_growth_pct)) ? Number(p.premium_growth_pct) : p.type === "health" ? 10 : 0);
   const labelOf = (p) => p.name || [p.insurer, p.type === "health" ? HEALTH[p.plan_type] || "Health cover" : TYPES[p.type]].filter(Boolean).join(" ") || "Policy";
   const coveredBy = (m) => policies().filter((p) => idsOf(p.members).includes(String(m.id)));
+  const crore = (lakh) => (num(lakh) >= 100 ? `₹${+(num(lakh) / 100).toFixed(2)} Cr` : `₹${+num(lakh).toFixed(2)}L`);
+  // What a premium row says in Planned Expenses: type, cover, who, end, renewal
+  const detailsOf = (p) => [p.type === "health" ? HEALTH[p.plan_type] || "Health" : TYPES[p.type] || p.type, `${crore(p.cover_lakh)} cover`,
+    whoOf(p, true) ? `${p.type === "health" ? "covers" : "insured"}: ${whoOf(p, true)}` : "", p.insurer || "",
+    num(p.end_year) ? `until ${num(p.end_year)}` : p.type === "health" ? "for life" : "", num(p.renewal_month) ? `renews ${MONTHS[num(p.renewal_month) - 1]}` : ""].filter(Boolean).join(" · ");
+  const whoOf = (p, all) => { const ns = idsOf(p.members).map((id) => members().find((m) => String(m.id) === id)).filter(Boolean).map(nameOf); return !all && ns.length > 2 ? `${ns.slice(0, 2).join(", ")} +${ns.length - 2}` : ns.join(", "); };
 
   /* ---------- your plan: premium rows ---------- */
   // Keeps one plan row per policy whose premium you add to your plan (and one for an employer cover's replacement)
@@ -44,15 +56,15 @@
     policies().forEach((p) => {
       const prem = num(p.premium), g = growthOf(p), label = labelOf(p);
       if (yes(p.in_plan) && prem > 0) {
-        want.push({ id: "pol-" + p.id, name: label + " premium", type: "expense", monthly_amount: +(prem / 12).toFixed(2), annual_amount: prem,
+        want.push({ id: "pol-" + p.id, name: `${label} premium${whoOf(p) ? ` · ${whoOf(p)}` : ""}`, type: "expense", monthly_amount: +(prem / 12).toFixed(2), annual_amount: prem,
           yoy_growth_pct: g, return_pct: 0, start_year: Math.max(y, num(p.start_year) || y), end_year: num(p.end_year) || end, current_balance: 0,
-          category: POL_CAT, contrib_source: "policies", notes: "From Family & cover" });
+          category: catOf(p), contrib_source: "policies", notes: detailsOf(p) });
       }
       const aw = num(p.after_work_premium);
       if (p.type === "health" && p.plan_type === "employer" && aw > 0) {
         want.push({ id: "polw-" + p.id, name: "Own health cover after work (instead of " + label + ")", type: "expense", monthly_amount: +(aw / 12).toFixed(2), annual_amount: aw,
           yoy_growth_pct: g, return_pct: 0, start_year: y, end_year: end, current_balance: 0,
-          category: POL_CAT, contrib_source: "policies-after-work", notes: "Starts the year after you stop working" });
+          category: catOf(p), contrib_source: "policies-after-work", notes: `Your own health cover once ${labelOf(p)} ends · starts the year after you stop working` });
       }
     });
     const mine = (s) => /^policies/.test(String(s.contrib_source || ""));
@@ -62,6 +74,50 @@
     for (let i = segs.length - 1; i >= 0; i--) if (mine(segs[i])) segs.splice(i, 1);
     want.forEach((w) => segs.push(w));
     return true;
+  }
+
+  /* ---------- counted twice? ---------- */
+  // A premium added to your plan here may already be inside a line you made yourself (e.g. "Life Term Insurance").
+  const INSURANCE_RE = /insur|mediclaim|term plan|life cover|\blic\b|premium|policy/i, HEALTH_RE = /health|medi/i;
+  const manualLine = (s) => s.type === "expense" && !/^policies/.test(String(s.contrib_source || "")) && effectiveAnnual(s) > 0;
+  function overlaps() {
+    const pols = policies().filter((p) => yes(p.in_plan) && num(p.premium) > 0);
+    if (!pols.length) return null;
+    const lines = (appData.projection_segments || []).filter(manualLine).filter((s) => INSURANCE_RE.test(`${s.name} ${s.category || ""} ${s.notes || ""}`));
+    const hits = (p, s) => { const t = `${s.name} ${s.category || ""} ${s.notes || ""}`, h = HEALTH_RE.test(t); return p.type === "health" ? h : (!h || /term|life|\blic\b/i.test(t)); };
+    const P = pols.filter((p) => lines.some((l) => hits(p, l))), Ls = lines.filter((l) => pols.some((p) => hits(p, l)));
+    if (!P.length) return null;
+    const sig = P.map((p) => p.id).sort().join(",") + "|" + Ls.map((l) => l.id).sort().join(",");
+    if ((appData.assumptions || {}).policy_overlap_ok === sig) return null;
+    return { pols: P, lines: Ls, sum: P.reduce((t, p) => t + num(p.premium), 0), sig };
+  }
+  function overlapHtml(o) {
+    const one = o.lines.length === 1 ? o.lines[0] : null;
+    const canTake = one && effectiveAnnual(one) > o.sum + 1 && !(appData.projection_segment_yearly || []).some((r) => String(r.segment_id) === String(one.id));
+    return `<div class="card fam-notice" id="fam-overlap">
+      <b>Counted twice?</b> ${o.pols.length === 1 ? "This premium is" : "These premiums are"} in your plan from here: ${o.pols.map((p) => `${esc(labelOf(p))}${whoOf(p) ? ` (${esc(whoOf(p))})` : ""} ${R(p.premium)} a year`).join(", ")}.
+      Your own Planned Expenses also have ${o.lines.map((l) => `<b>${esc(l.name)}</b> (${R(effectiveAnnual(l))} a year${l.end_year ? ` until ${esc(l.end_year)}` : ""})`).join(", ")}. If ${o.lines.length === 1 ? "that line" : "those lines"} already ${o.pols.length === 1 ? "pays it" : "pay them"}, they're counted twice.
+      <div class="fam-notice-acts">
+        ${canTake ? `<button class="btn btn-sm" data-overlap="take">Take ${R(o.sum)} off “${esc(one.name)}”</button>` : ""}
+        <button class="btn btn-sm${canTake ? " ghost" : ""}" data-overlap="out">Keep ${o.pols.length === 1 ? "this premium" : "these premiums"} out of my plan</button>
+        <button class="btn btn-sm ghost" data-overlap="ok">They're different: keep both</button>
+      </div>
+      ${canTake ? `<p class="muted small">Taking it off the line keeps each policy's own end year in your plan; the line keeps the rest (${R(effectiveAnnual(one) - o.sum)} a year).</p>` : ""}
+    </div>`;
+  }
+  function fixOverlap(kind) {
+    const o = overlaps();
+    if (!o) return;
+    if (kind === "out") { o.pols.forEach((p) => { p.in_plan = false; }); toast("Kept out of your plan: your own line pays them"); }
+    else if (kind === "ok") { appData.assumptions = Object.assign({}, appData.assumptions, { policy_overlap_ok: o.sig }); toast("Keeping both"); }
+    else if (kind === "take") {
+      const l = o.lines[0], left = Math.max(0, effectiveAnnual(l) - o.sum);
+      l.annual_amount = Math.round(left);
+      l.monthly_amount = Number(l.monthly_amount || 0) > 0 ? +(left / 12).toFixed(2) : 0;
+      appData.assumptions = Object.assign({}, appData.assumptions, { policy_overlap_ok: o.sig });   // sorted: don't ask again for these
+      toast(`Took ${R(o.sum)} off “${l.name}”`);
+    }
+    syncPolicySegments(); saveAll(); renderAll();
   }
 
   /* ---------- life cover: what the family would need ---------- */
@@ -197,7 +253,7 @@
           <td class="num">${num(p.premium) ? R(p.premium) : `<span class="muted">${p.plan_type === "employer" ? "employer pays" : "—"}</span>`}${growthOf(p) && num(p.premium) ? `<span class="fam-sub">+${growthOf(p)}% a year</span>` : ""}</td>
           <td>${num(p.renewal_month) ? MONTHS[num(p.renewal_month) - 1] : `<span class="muted">—</span>`}</td>
           <td>${p.plan_type === "employer" ? "When you stop working" : num(p.end_year) || (p.type === "health" ? "For life" : `<span class="muted">—</span>`)}</td>
-          <td>${yes(p.in_plan) ? "Yes" : num(p.after_work_premium) ? "After work" : `<span class="muted">No</span>`}</td>
+          <td>${yes(p.in_plan) ? "Yes" : num(p.after_work_premium) ? "After work" : `<span class="muted">No</span>`}${yes(p.in_plan) || num(p.after_work_premium) ? `<span class="fam-sub">in ${esc(catOf(p))}</span>` : ""}</td>
           <td class="actions"><button class="btn-mini" data-pol-edit="${esc(p.id)}" title="Edit">✎</button><button class="btn-mini danger" data-pol-del="${esc(p.id)}" title="Delete">🗑</button></td></tr>`).join("")}</tbody></table></div>` : "";
     const healthPols = ps.filter((p) => p.type === "health");
     const healthCard = `
@@ -207,7 +263,7 @@
           <thead><tr><th>Person</th><th class="num">Age</th><th class="num">Base cover</th><th class="num">Top-up</th><th>Check</th></tr></thead>
           <tbody>${healthRows.map((r) => `<tr><td><b>${esc(nameOf(r.m))}</b></td><td class="num">${r.age == null ? "—" : r.age}</td><td class="num">${r.baseCover ? L(r.baseCover) : "—"}</td><td class="num">${r.topCover ? L(r.topCover) : "—"}</td>
             <td>${r.flags.length ? r.flags.map((f) => `<span class="fam-flag ${f.bad ? "bad" : "warn"}">${esc(f.t)}</span>`).join("") : `<span class="text-success">Covered</span>`}</td></tr>`).join("")}</tbody></table></div>
-          <p class="muted small">A family floater is shared: one big claim uses it up for everyone that year. Premiums marked <b>In plan</b> are added to your plan (Planned Expenses → ${POL_CAT}) and rise every year, for life.</p>`
+          <p class="muted small">A family floater is shared: one big claim uses it up for everyone that year. Premiums marked <b>In plan</b> are added to your plan, in the Planned Expenses category shown, and rise every year, for life.</p>`
         : `<p class="muted">Add your family first, then the policies that cover them.</p>`}
         ${polTable(healthPols, "health")}
       </div>`;
@@ -270,7 +326,8 @@
         </div>
         <p class="muted small">Both are counted in your FI money too; this just shows how much of it is quick to reach.</p>
       </div>`;
-    root.innerHTML = tiles + famCard + healthCard + lifeCard + accCard + emCard + `<p class="muted small fam-foot">General information from your own numbers, not financial or insurance advice.</p>`;
+    const ov = overlaps();
+    root.innerHTML = tiles + (ov ? overlapHtml(ov) : "") + famCard + healthCard + lifeCard + accCard + emCard + `<p class="muted small fam-foot">General information from your own numbers, not financial or insurance advice.</p>`;
     wire(root);
   }
 
@@ -288,6 +345,7 @@
       appData.policies = policies().filter((x) => x !== p);
       syncPolicySegments(); saveAll(); renderAll(); toast("Deleted");
     }));
+    root.querySelectorAll("[data-overlap]").forEach((b) => b.addEventListener("click", () => fixOverlap(b.dataset.overlap)));
     const mo = root.querySelector("#em-months");
     if (mo) mo.addEventListener("change", () => setEM({ months: Math.min(36, Math.max(1, Math.round(num(mo.value) || 6))) }));
     const pa = root.querySelector("#em-parent");
@@ -406,7 +464,11 @@
       <div class="form-row fp-emp"><label>Your own cover would cost (₹ a year, today)</label><input type="number" id="fp-after" min="0" step="1000" value="${esc(d.after_work_premium || "")}" placeholder="e.g. 45000">
         <p class="muted small">Employer cover ends when you stop working. This amount is added to your plan from the year after, rising each year.</p></div>
       <div class="form-row"><label class="fm-check"><input type="checkbox" id="fp-inplan" ${p ? (yes(d.in_plan) ? "checked" : "") : (d.type === "health" && d.plan_type !== "employer" ? "checked" : "")}> Add the premium to my plan</label>
-        <p class="muted small" id="fp-inplan-note">${hasInsuranceLine ? "Your Planned Expenses already have an Insurance line: leave this off for anything it already pays." : "Adds a row in Planned Expenses that rises each year."}</p></div>
+        <p class="muted small" id="fp-inplan-note">${hasInsuranceLine ? `Your Planned Expenses already have ${(appData.projection_segments || []).filter(manualLine).filter((x) => /insur/i.test(`${x.name} ${x.category || ""}`)).map((x) => `“${esc(x.name)}”`).join(", ")}: leave this off for any premium that line already pays.` : "Adds a row in Planned Expenses that rises each year."}</p></div>
+      <div class="form-row fp-cat"><label>Planned Expenses category</label><select id="fp-cat">${(() => {
+          const cats = expCats(), cur = catOf(d), list = cats.includes(cur) ? cats : [cur].concat(cats);
+          return list.map((c) => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}${cats.includes(c) ? "" : " (new)"}</option>`).join("");
+        })()}</select><p class="muted small">Where the premium shows in Planned Expenses, next to your own rows.</p></div>
       <div class="form-row"><label>Notes</label><input type="text" id="fp-notes" value="${esc(d.notes || "")}"></div>`, () => {
       const type = val("#fp-type"), plan = type === "health" ? val("#fp-plan") : "";
       const cover = num(val("#fp-cover"));
@@ -418,13 +480,17 @@
         members: who.join(","), premium: num(val("#fp-prem")) || "", premium_growth_pct: val("#fp-grow") === "" ? "" : num(val("#fp-grow")),
         renewal_month: num(val("#fp-month")) || "", start_year: num(val("#fp-start")) || "",
         end_year: plan === "employer" ? "" : num(val("#fp-end")) || "", in_plan: !!val("#fp-inplan"),
-        after_work_premium: plan === "employer" ? num(val("#fp-after")) || "" : "", nominee: val("#fp-nom"), notes: val("#fp-notes")
+        after_work_premium: plan === "employer" ? num(val("#fp-after")) || "" : "", nominee: val("#fp-nom"), notes: val("#fp-notes"), plan_category: val("#fp-cat")
       });
       if (!p) policies().push(row);
       syncPolicySegments(); saveAll(); renderAll(); toast(p ? "Updated" : "Added");
     });
+    let touched = !!p;
+    $f("#fp-inplan").addEventListener("change", () => { touched = true; sync(); });
     const sync = () => {
       const t = val("#fp-type"), pl = val("#fp-plan");
+      if (!touched) $f("#fp-inplan").checked = t === "health" && pl !== "employer";   // health premiums go in; term & others usually sit in your own Insurance line
+      const cat = $f("#modal-body .fp-cat"); if (cat) cat.hidden = !($f("#fp-inplan").checked || (t === "health" && pl === "employer"));
       document.querySelectorAll("#modal-body .fp-health").forEach((el) => { el.hidden = t !== "health"; });
       document.querySelectorAll("#modal-body .fp-top").forEach((el) => { el.hidden = !(t === "health" && (pl === "topup" || pl === "super_topup")); });
       document.querySelectorAll("#modal-body .fp-emp").forEach((el) => { el.hidden = !(t === "health" && pl === "employer"); });
@@ -434,5 +500,5 @@
     $f("#fp-type").addEventListener("change", sync); $f("#fp-plan").addEventListener("change", sync); sync();
   }
 
-  window.VaultFamily = { render, syncPolicySegments, needFor, _monthlySpend: monthlySpend };
+  window.VaultFamily = { render, syncPolicySegments, needFor, overlaps, _monthlySpend: monthlySpend };
 })();
