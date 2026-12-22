@@ -161,7 +161,8 @@
         .forEach((x) => { const e = num(x.end_year) || 9999, st = num(x.start_year) || 0; if (st <= s.last && e >= s.first) warn.push(`“${esc(x.name)}” (${R(effectiveAnnual(x) / 12)} a month until ${esc(x.end_year || "—")}) runs during ${esc(nameOf(g))} (${s.first}–${s.last}). If it's school fees, end it the year before college starts so the two aren't counted together.`); });
     });
     // Money set aside for each goal (Investments → ✎ "Set aside for") and how much of the goal it pays in your plan
-    const linked = (g) => (appData.investments || []).filter((h) => String(h.goal_id || "") === String(g.id));
+    const goalsOfH = (h) => String(h.goal_id == null ? "" : h.goal_id).split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+    const linked = (g) => (appData.investments || []).filter((h) => goalsOfH(h).includes(String(g.id)));
     const paidBy = {};
     if (gs.some((g) => linked(g).length)) {
       try { simulatePlan({ payOffLoans: true, trackDraws: true }).forEach((r) => (r.events || []).forEach((e) => { if (e.type === "goal") paidBy[e.goalId] = (paidBy[e.goalId] || 0) + e.amount; })); } catch (e) { /* shown without it */ }
@@ -170,7 +171,8 @@
       const hs = linked(g);
       if (!hs.length) return "";
       const now = hs.reduce((t, h) => t + num(h.current_value_lakh) * 100000, 0), total = occ.reduce((t, o) => t + o.amount, 0), paid = paidBy[String(g.id)] || 0;
-      return `<span class="goal-aside">Set aside: ${hs.map((h) => esc(h.entity)).join(", ")} (${fmtINR(now)} now)${yes(g.in_plan) && total ? ` · pays ${fmtINR(paid)} of ${fmtINR(total)} (${Math.round(paid / total * 100)}%)` : ""}</span>`;
+      const after = (h) => { const ids = goalsOfH(h), i = ids.indexOf(String(g.id)); return i > 0 ? ` (what's left after ${ids.slice(0, i).map((id) => { const x = goals().find((y) => String(y.id) === id); return x ? esc(nameOf(x)) : "another goal"; }).join(", ")})` : ""; };
+      return `<span class="goal-aside">Set aside: ${hs.map((h) => esc(h.entity) + after(h)).join(", ")} (${fmtINR(now)} now)${yes(g.in_plan) && total ? ` · pays ${fmtINR(paid)} of ${fmtINR(total)} (${Math.round(paid / total * 100)}%)` : ""}</span>`;
     };
     const rows = gs.slice().sort((a, b) => (schedule(a).first || 9999) - (schedule(b).first || 9999)).map((g) => {
       const occ = occurrences(g), m = memberOf(g), k = kindOf(g);
@@ -230,6 +232,7 @@
       const g = goals().find((x) => String(x.id) === b.dataset.goalDel);
       if (!g || !confirm(`Delete ${nameOf(g)}?`)) return;
       appData.family_goals = goals().filter((x) => x !== g);
+      (appData.investments || []).forEach((h) => { if (h.goal_id != null && h.goal_id !== "") h.goal_id = String(h.goal_id).split(/[,;|]/).map((x) => x.trim()).filter((x) => x && x !== String(g.id)).join(","); });
       syncGoalSegments(); saveAll(); renderAll(); toast("Deleted");
     }));
   }

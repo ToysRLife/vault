@@ -230,7 +230,7 @@ const FIELD_LABELS = {
   "investments.lock": "Can you use it before it matures?",
   "investments.contrib_until": "New money until (year)",
   "investments.tax_free": "Tax-free at maturity?",
-  "investments.goal_id": "Set aside for (family goal)"
+  "investments.goal_id": "Set aside for (family goals)"
 };
 // Suggested maturity settings from a holding's name (you can change them)
 function holdingSuggestion(name) {
@@ -244,7 +244,7 @@ function holdingSuggestion(name) {
 }
 const FIELD_HINTS = {
   "investments.expiry": "The year it matures, e.g. 2036. With a lock or a goal below, your plan uses it.",
-  "investments.goal_id": "Money set aside pays this goal first, in the goal's years, and isn't spent on anything else. What's left afterwards becomes money you can use.",
+  "investments.goal_id": "Money set aside pays the first goal in its years, then what's left pays the next one. It isn't spent on anything else; after the last goal, what's left becomes money you can use.",
   "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab. Add more in Settings → Investment categories.",
   "investments.return_pct": "Expected return a year, in %. Leave blank to use the category's default from Settings → Investment categories.",
   "investments.notes": "To value it at today's price, add: gold “50 g 22K” · silver “1 kg 999” · mutual fund “125.5 units INF879O01027” (the ISIN is on your statement).",
@@ -922,8 +922,8 @@ function renderInvestmentGroups() {
     const body = rows.map(h => {
       const v = cur(h), inv = investedRupees(h), g = v - inv, gp = inv > 0 ? g / inv * 100 : null, a = add(h);
       const rule = holdingRule(h), my = holdingMaturesYear(h);
-      const goalOf = rule && rule.goal ? (appData.family_goals || []).find(g => String(g.id) === rule.goal) : null;
-      const goalName = goalOf ? (String(goalOf.name || "").trim() || (window.VaultGoals ? VaultGoals.nameOf(goalOf) : "a goal")) : "";
+      const goalName = (rule ? rule.goals : []).map(id => (appData.family_goals || []).find(g => String(g.id) === id)).filter(Boolean)
+        .map(g => String(g.name || "").trim() || (window.VaultGoals ? VaultGoals.nameOf(g) : "a goal")).join(", then ");
       const sub = [h.term, my ? `matures ${my}` : h.expiry ? `till ${h.expiry}` : "", rule && rule.lock === "maturity" ? "locked" : rule && rule.lock === "ssy" ? "half at 18" : "",
         rule && rule.taxFree ? "tax-free" : "", rule && rule.contribUntil ? `new money until ${rule.contribUntil}` : "", goalName ? `for ${goalName}` : "",
         Number(h.realized_profit_lakh) ? `realised ₹${Number(h.realized_profit_lakh)}L` : ""].filter(Boolean).join(" · ");
@@ -2764,10 +2764,11 @@ function holdingRule(h) {
   const matures = holdingMaturesYear(h);
   const lock = matures && (h.lock === "maturity" || h.lock === "ssy") ? h.lock : "";
   const taxFree = h.tax_free === true || h.tax_free === "true" || h.tax_free === "yes";
-  const goal = h.goal_id != null && String(h.goal_id).trim() !== "" ? String(h.goal_id).trim() : "";
+  const goals = [...new Set(String(h.goal_id == null ? "" : h.goal_id).split(/[,;|]/).map(x => x.trim()).filter(Boolean))];
+  const goal = goals[0] || "";
   const contribUntil = Number(h.contrib_until) || 0;
   if (!goal && !lock && !(taxFree && matures) && !contribUntil) return null;
-  return { matures, lock, taxFree, goal, contribUntil };
+  return { matures, lock, taxFree, goal, goals, contribUntil };
 }
 function taxKind(b) {
   const cc = b.seg && customCategoryOf(b.seg);
@@ -2891,10 +2892,11 @@ function simulatePlan(opts = {}) {
       if (!(v > 0) && !(share > 0)) return;
       const gainsKind = pb.kind === "equity" || pb.kind === "gains";
       const cost = taxOn && gainsKind ? (hasValue(h.invested_lakh) && Number(h.invested_lakh) > 0 ? Number(h.invested_lakh) * 100000 : v) : v;
-      const goalSeg = rule.goal ? goalSegs.get(rule.goal) || null : null;
-      const b = { seg: null, name: h.entity || "Holding", role: goalSeg || rule.lock ? "held" : "liquid", part: 1, bal: v, cost: Math.max(0, cost),
+      const goalList = rule.goals.map(id => goalSegs.get(id)).filter(Boolean);
+      const goalSeg = goalList[0] || null;
+      const b = { seg: null, name: h.entity || "Holding", role: goalSeg || rule.lock ? "held" : "liquid", part: 1, bal: v, cost: Math.max(0, cost), goalList,
         ret: hasValue(h.return_pct) ? Number(h.return_pct) / 100 : null, retFrom: hasValue(h.return_pct) ? null : pb, hold: h, parentB: pb, share,
-        maturity: rule.matures, lock: rule.lock, contribUntil: rule.contribUntil, taxFree: rule.taxFree, goalSeg, goalLast: goalSeg ? goalLastYear(goalSeg) : 0,
+        maturity: rule.matures, lock: rule.lock, contribUntil: rule.contribUntil, taxFree: rule.taxFree, goalSeg, goalLast: goalList.reduce((m, g) => Math.max(m, goalLastYear(g)), 0),
         kind: rule.taxFree && rule.lock ? "free" : pb.kind, stable: false };
       if (b.kind === "interest" || b.kind === "free") b.cost = b.bal;
       pb.bal = Math.max(0, pb.bal - v);
@@ -3069,9 +3071,9 @@ function simulatePlan(opts = {}) {
           b.matured = true;
           let amt = b.bal;
           if (!b.taxFree) { const t = saleTax(b, Math.max(0, b.bal - b.cost)); gainsTax += t; amt -= t; }
-          if (b.goalSeg && b.goalLast >= year) {           // matured before its goal: kept for it, earning like an FD
+          if (b.goalSeg && b.goalLast >= year) {           // matured before its goal(s): kept for them, earning like an FD
             b.bal = amt; b.cost = amt; b.kind = "interest"; b.lock = ""; b.retFrom = fdB || null; b.ret = fdB ? null : defaultRet;
-            if (track) evs.push({ type: "mature", name: b.name, amount: amt, to: `kept for ${b.goalSeg.name}` });
+            if (track) evs.push({ type: "mature", name: b.name, amount: amt, to: `kept for ${b.goalList.filter(g => goalLastYear(g) >= year).map(g => g.name).join(", then ")}` });
           } else {                                          // no goal (or it's past): it becomes money you can use
             if (!fdB) fdB = extra("liquid", "Matured savings", defaultRet);
             addTo(fdB, amt);
@@ -3079,9 +3081,9 @@ function simulatePlan(opts = {}) {
             b.bal = 0; b.cost = 0; b.released = true;
           }
         });
-        held.forEach(b => {                                // a goal is paid from the money set aside for it first
-          const gid = b.goalSeg ? String(b.goalSeg.id).replace(/^goal-/, "") : "";
-          if (!gid || b.released || !(goalDue[gid] > 0.5) || b.bal <= 0.5) return;
+        held.forEach(b => (b.goalSeg && !b.released ? b.goalList : []).forEach(gs => {   // its goals are paid from it first, in the order you picked
+          const gid = String(gs.id).replace(/^goal-/, "");
+          if (!(goalDue[gid] > 0.5) || b.bal <= 0.5) return;
           let avail = 0;
           if (!b.lock || b.matured) avail = b.bal;
           else if (b.lock === "ssy") { if (b.halfCap == null) b.halfCap = b.bal * 0.5; avail = Math.min(b.bal, b.halfCap); }   // SSY: half from 18 for education
@@ -3093,12 +3095,12 @@ function simulatePlan(opts = {}) {
           b.cost = Math.max(0, b.cost * (1 - w / b.bal)); b.bal = Math.max(0, b.bal - w);
           if (b.lock === "ssy" && !b.matured) b.halfCap -= w;
           gainsTax += t; goalDue[gid] -= net; fromGoals += net;
-          if (track) evs.push({ type: "goal", goalId: gid, name: b.goalSeg.name, from: b.name, amount: net });
-        });
-        held.forEach(b => {                                // its goal is paid: what's left is yours to use
+          if (track) evs.push({ type: "goal", goalId: gid, name: gs.name, from: b.name, amount: net });
+        }));
+        held.forEach(b => {                                // all its goals are paid: what's left is yours to use
           if (b.released || !b.goalSeg || year < b.goalLast || (b.lock && !b.matured)) return;
-          if (track && b.bal > 0.5) evs.push({ type: "freed", name: b.name, amount: b.bal, from: b.goalSeg.name });
-          b.goalSeg = null; b.role = "liquid";
+          if (track && b.bal > 0.5) evs.push({ type: "freed", name: b.name, amount: b.bal, from: b.goalList.map(g => g.name).join(", ") });
+          b.goalSeg = null; b.goalList = []; b.role = "liquid";
         });
         held.forEach(b => {                                // locked with no goal waiting: stays locked until it matures
           if (!b.released && !b.goalSeg && b.role === "held" && (!b.lock || b.matured)) b.role = "liquid";
@@ -4728,8 +4730,12 @@ function openEditModal(entityName, id, prefill = {}) {
       const on = val === true || val === "true" || val === "yes";
       inputHtml = `<select data-field="tax_free"><option value=""${on ? "" : " selected"}>No</option><option value="yes"${on ? " selected" : ""}>Yes</option></select>`;
     } else if (entityName === "investments" && col === "goal_id") {
-      const gs = appData.family_goals || [];
-      inputHtml = `<select data-field="goal_id"><option value="">Not set aside</option>${gs.map(g => { const nm = String(g.name || "").trim() || (window.VaultGoals && VaultGoals.nameOf ? VaultGoals.nameOf(g) : "Goal " + g.id); const off = !(g.in_plan === true || g.in_plan === "true"); return `<option value="${escapeHtml(String(g.id))}"${String(val) === String(g.id) ? " selected" : ""}>${escapeHtml(nm)}${off ? " (not in your plan)" : ""}</option>`; }).join("")}</select>${gs.length ? "" : `<span class="muted small">Add family goals on the Goals tab first.</span>`}`;
+      // Up to three goals in order: the first is paid first, then what's left goes to the next
+      const gs = appData.family_goals || [], picked = String(val == null ? "" : val).split(/[,;|]/).map(x => x.trim()).filter(Boolean);
+      const opt = (sel, first) => `<option value="">${first ? "Not set aside" : "— nothing more —"}</option>` + gs.map(g => { const nm = String(g.name || "").trim() || (window.VaultGoals && VaultGoals.nameOf ? VaultGoals.nameOf(g) : "Goal " + g.id); const off = !(g.in_plan === true || g.in_plan === "true"); return `<option value="${escapeHtml(String(g.id))}"${String(sel) === String(g.id) ? " selected" : ""}>${escapeHtml(nm)}${off ? " (not in your plan)" : ""}</option>`; }).join("");
+      inputHtml = `<input type="hidden" data-field="goal_id" value="${escapeHtml(picked.join(","))}">
+        <div class="goal-picks">${[0, 1, 2].map(i => `<div class="goal-pick" data-goal-step="${i}"${i > 0 && !picked[i - 1] ? " hidden" : ""}><span class="goal-pick-n">${i === 0 ? "First" : "Then, with what's left"}</span><select data-goal-pick="${i}">${opt(picked[i] || "", i === 0)}</select></div>`).join("")}</div>
+        ${gs.length ? "" : `<span class="muted small">Add family goals on the Goals tab first.</span>`}`;
     } else if (entityName === "investments" && col === "contrib_until") {
       inputHtml = `<input type="number" min="1990" max="2120" data-field="contrib_until" value="${escapeHtml(val)}" placeholder="blank = as long as you invest">`;
     } else if (entityName === "investments" && col === "expiry") {
@@ -4755,6 +4761,23 @@ function openEditModal(entityName, id, prefill = {}) {
     `;
   }).join("");
 
+  // Holdings: the goals it pays, in order (kept in one field, e.g. "1,3")
+  if (entityName === "investments") {
+    const hid = $("#modal-body [data-field='goal_id']"), picks = $$("#modal-body [data-goal-pick]");
+    const syncGoals = () => {
+      const ids = [];
+      picks.forEach((sel, i) => {
+        const step = sel.closest(".goal-pick");
+        const show = i === 0 || !!ids[i - 1];
+        if (step) step.hidden = !show;
+        if (!show) sel.value = "";
+        if (sel.value && !ids.includes(sel.value)) ids.push(sel.value);
+        else if (sel.value) sel.value = "";               // the same goal twice: keep it once
+      });
+      if (hid) hid.value = ids.join(",");
+    };
+    picks.forEach(sel => sel.addEventListener("change", syncGoals));
+  }
   // Holdings: suggested maturity settings from the name (only fills blanks you haven't touched)
   if (entityName === "investments") {
     const nameInp = $("#modal-body [data-field='entity']"), lockSel = $("#modal-body [data-field='lock']"), taxSel = $("#modal-body [data-field='tax_free']"), hintEl = $("#hold-suggest");
