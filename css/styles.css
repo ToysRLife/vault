@@ -2308,3 +2308,15 @@ input:focus, select:focus, textarea:focus {
 .goal-pick-n { font-size: 12px; color: var(--text-muted); text-transform: none; letter-spacing: 0; }
 @media (max-width: 520px) { .goal-pick { grid-template-columns: minmax(0, 1fr); } }
 .goal-pick[hidden] { display: none; }
+
+/* Planned Expenses: pick a category when adding, move a row to another one */
+.exp-add-panel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--border, #2a2a35); border-radius: 10px; background: rgba(139, 92, 246, 0.06); }
+.exp-add-panel[hidden], #exp-add-newcat-wrap[hidden] { display: none; }
+.exp-add-panel label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted, #9aa0aa); }
+.exp-add-panel input, .exp-add-panel select { min-width: 170px; }
+.exp-add-btns { display: flex; gap: 6px; }
+.seg-table td.actions { white-space: nowrap; }
+.seg-table .seg-cat-move { width: 104px; max-width: 104px; font-size: 12px; padding: 3px 4px; margin-right: 6px; vertical-align: middle; }
+@media (max-width: 640px) { .exp-add-panel input, .exp-add-panel select { min-width: 0; width: 100%; } .exp-add-panel label { flex: 1 1 100%; } }
+.policy-seg-row td.policy-seg-cell { white-space: normal; min-width: 200px; max-width: 300px; }
+.policy-seg-row td.policy-seg-cell .policy-seg-name { white-space: normal; }

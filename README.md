@@ -204,6 +204,12 @@ Big family costs your plan pays for, saved in your account as the table `family_
 - The tab shows how many goals are in your plan, what's next, the total in today's money, your FI year with and without goals, a chart of what you'd pay each year, and a warning when a school-fees line runs into college years.
 - Your older savings goals (the `goals` table, with on-track tracking) are unchanged, under **Savings goals**.
 
+## Planned Expenses
+- **+ Add Item** asks for the item and which category it goes in: any of your categories, or a new one. Typing a category you already have (in any case, e.g. *insurance*) uses yours. Next time it suggests the category you used last.
+- Every category has **+ Add to …**, including one that holds only premiums from Family & cover or rows from your goals (such as *Insurance*).
+- **Category** on each of your own rows moves it to another category, or to a new one you type. Rows from Family & cover and Goals are changed on those tabs.
+- Car, bike, home, travel and similar insurance you add yourself isn't flagged as possibly paying a Family & cover premium, even in the same category.
+
 ## Family & cover
 A tab for who's in your family, how they're covered, and money set aside for emergencies. It's saved in your account as two new tables, `family` and `policies`, with emergency choices kept in your settings.
 - **Your family**: name, relation (you, spouse, child, parent, sibling, HUF), birth year, whether they earn (and which Future-tab income rows are theirs), and whether they're a separate taxpayer. Names show up as holding owners. Your own birth year is your age everywhere. If holdings already have owners, **Start from your holdings' owners** adds them.
