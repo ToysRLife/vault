@@ -27,6 +27,8 @@ const SEED_FILES = {
   actual_overrides: "data/actual_overrides.csv",
   taxonomy: "data/taxonomy.csv",
   goals: "data/goals.csv",
+  family: "data/family.csv",
+  policies: "data/policies.csv",
   income_received: "data/income_received.csv"
 };
 
@@ -115,6 +117,8 @@ const appData = {
   taxonomy: [],
   goals: [],
   nw_snapshots: [],
+  family: [],            // the people in your family (Family & cover tab, js/family.js)
+  policies: [],          // health, term, accident, disability, critical illness policies
   income_received: [],   // money that actually came in (logged from Simple mode or the Income tab)
   activity_log: [],      // Simple mode's "What happened lately" list (kept in the browser, not exported)
   gold_rate: {},         // today's gold price + your own rate / import duty (js/gold.js); silver and fund NAVs (js/markets.js)
@@ -229,6 +233,7 @@ function getInvestmentOwners() {
   const owners = new Set();
   (appData.investments || []).forEach(inv => { if ((inv.owner || "").trim()) owners.add(inv.owner.trim()); });
   (appData.real_estate || []).forEach(re => { if ((re.owner || "").trim()) owners.add(re.owner.trim()); });
+  (appData.family || []).forEach(m => { const n = m.relation === "self" ? "Self" : String(m.name || "").trim(); if (n && ![...owners].some(o => o.toLowerCase() === n.toLowerCase())) owners.add(n); });
   return Array.from(owners).sort();
 }
 function getSubcategories(category) {
@@ -309,7 +314,9 @@ const CSV_SCHEMAS = {
   taxonomy: ["id","type","name","parent","notes"],
   goals: ["id","name","target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct","priority","linked_segment","notes"],
   nw_snapshots: ["id","date","net_worth","total_assets","total_liabilities","notes"],
-  income_received: ["id","date","source","amount","account","notes"]
+  income_received: ["id","date","source","amount","account","notes"],
+  family: ["id","name","relation","birth_year","earns","earns_until","income_ids","taxpayer","notes"],
+  policies: ["id","type","plan_type","name","insurer","cover_lakh","deductible_lakh","members","premium","premium_growth_pct","renewal_month","start_year","end_year","in_plan","after_work_premium","nominee","notes"]
 };
 
 function exportTable(name) {
@@ -345,7 +352,9 @@ function coerceNumeric(name, rows) {
     actual_overrides: ["amount"],
     goals: ["target_year","target_amount","current_allocation","monthly_contribution","expected_return_pct"],
     nw_snapshots: ["net_worth","total_assets","total_liabilities"],
-    income_received: ["amount"]
+    income_received: ["amount"],
+    family: ["birth_year","earns_until"],
+    policies: ["cover_lakh","deductible_lakh","premium","premium_growth_pct","renewal_month","start_year","end_year","after_work_premium"]
   }[name] || [];
   rows.forEach(r => {
     numFields.forEach(f => {
@@ -459,6 +468,7 @@ function renderTab(name) {
     case "income": renderIncome(); break;
     case "planned-expenses": renderPlannedExpenses(); break;
     case "goals": renderGoals(); break;
+    case "family": if (window.VaultFamily) VaultFamily.render(); break;
     case "projections": renderProjections(); break;
     case "settings": updateStorageInfo(); renderInvestmentCategoriesEditor(); renderTaxonomyEditor(); break;
   }
@@ -649,6 +659,7 @@ function plannedMonthly() {
 // Called at the top of every render so users don't have to click "Sync" manually.
 function autoSyncSegmentBalances() {
   try { syncInvestmentBalancesFromHoldings(false); } catch (e) { console.warn("autoSync failed:", e); }
+  try { if (window.VaultFamily) VaultFamily.syncPolicySegments(); } catch (e) { console.warn("Policy rows", e); }
 }
 
 function isAppDataEmpty() {
@@ -1958,7 +1969,7 @@ function renderCashFlowList(type, listEl, summaryEl, opts = {}) {
           <th></th>
         </tr></thead>
         <tbody>
-          ${segs.map(s => `
+          ${segs.map(s => isPolicySeg(s) ? policySegRow(s) : `
             <tr data-seg-id="${s.id}" class="seg-base-row">
               <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
               <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
@@ -2156,7 +2167,7 @@ function renderPlannedExpenses() {
           <h4>${escapeHtml(cat)} <span class="exp-group-count">${items.length}</span></h4>
           <div class="exp-group-meta">
             <span class="muted small">Annual ${fmtINR(catTotal)} · Monthly ${fmtINR(catTotal / 12)}</span>
-            <button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>
+            ${items.every(isPolicySeg) ? `<a href="#" class="btn btn-sm ghost" data-goto-family>Change on Family &amp; cover</a>` : `<button class="btn btn-sm" data-add-cat="${escapeHtml(cat)}">+ Add to ${escapeHtml(cat)}</button>`}
           </div>
         </div>
         <div class="table-scroll">
@@ -2172,7 +2183,7 @@ function renderPlannedExpenses() {
               <th></th>
             </tr></thead>
             <tbody>
-              ${items.map(s => `
+              ${items.map(s => isPolicySeg(s) ? policySegRow(s) : `
                 <tr data-seg-id="${s.id}" class="seg-base-row">
                   <td class="name-cell">${yearToggleBtn(s)}<input type="text" data-field="name" value="${escapeHtml(s.name || '')}">${ownAmountsTag(s)}</td>
                   <td><input type="number" step="0.001" class="num" data-field="monthly_amount" data-lakh="1" value="${toLakh(s.monthly_amount, 3)}"></td>
@@ -2556,6 +2567,8 @@ function plannedAmount(seg, year) {
   return effectiveAnnual(seg) * Math.pow(1 + Number(seg.yoy_growth_pct || 0) / 100, year - sy);
 }
 function effectiveAnnual(seg) {
+  // Your own health cover "after work" (Family & cover) costs nothing today: simulatePlan adds it once work stops
+  if (seg.contrib_source === "policies-after-work") return 0;
   // Monthly takes precedence if non-zero; else use annual_amount.
   // (After auto-sync in the editor, both should agree anyway.)
   const monthly = Number(seg.monthly_amount || 0);
@@ -2566,6 +2579,7 @@ function effectiveAnnual(seg) {
 const toLakh = (rupees, decimals = 2) => (Number(rupees || 0) / 100000).toFixed(decimals);
 const fromLakh = (lakhs) => Number(lakhs || 0) * 100000;
 function contribAtYear(seg, year) {
+  if (seg.contrib_source === "policies-after-work" && year <= lastWorkYear()) return 0;   // own health cover once work stops
   const sy = Number(seg.start_year) || 0;
   const ey = Number(seg.end_year) || 9999;
   if (year < sy || year > ey) return 0;
@@ -2781,6 +2795,8 @@ function simulatePlan(opts = {}) {
   const taxOn = TX.on && !opts.noTax;
   const lastWork = lastWorkYear(stopAfter);
   const expScale = opts.expenseScale == null ? 1 : Math.max(0, Number(opts.expenseScale));
+  // opts.keepIncome: work-income rows that carry on after stopAfter (someone else's job); opts.extraCash: a payout now (life-cover check)
+  const keepInc = opts.keepIncome ? new Set(opts.keepIncome.map(String)) : null;
 
   const buckets = [];
   inv.forEach(s => {
@@ -2798,6 +2814,7 @@ function simulatePlan(opts = {}) {
     return b;
   };
   const addTo = (b, amt) => { b.bal += amt; b.cost += amt; };
+  if (Number(opts.extraCash) > 0) addTo(extra("liquid", "Insurance payout", defaultRet), Number(opts.extraCash));
   // opts.trackDraws: also record, each year, how much is sold from each category (for "After FI: how to pull")
   const track = !!opts.trackDraws;
   const labelOf = (b) => {
@@ -2867,12 +2884,18 @@ function simulatePlan(opts = {}) {
     const equityGainsTax = (g) => { const t = Math.max(0, g - exemptLeft) * gainsTaxRate(); exemptLeft = Math.max(0, exemptLeft - g); return t; };
     if (i > 0) {
       incomes.forEach(s => {
-        if (!working && isWorkIncome(s)) return;
+        if (!working && isWorkIncome(s) && !(keepInc && keepInc.has(String(s.id)))) return;
         const v = contribAtYear(s, year);
         income += v;
         if (taxOn && retired && !isWorkIncome(s)) otherTaxable += v * rentShare(s);
       });
-      expenses.forEach(s => { expense += contribAtYear(s, year) * expScale; });
+      expenses.forEach(s => {
+        if (s.contrib_source === "policies-after-work") {   // your own health cover, from the year after you stop working
+          if (year > lastWork) expense += Number(s.annual_amount || 0) * Math.pow(1 + Number(s.yoy_growth_pct || 0) / 100, year - (Number(s.start_year) || startYear)) * expScale;
+          return;
+        }
+        expense += contribAtYear(s, year) * expScale;
+      });
       buckets.forEach(b => { if (b.role === "annuity") pension += b.bal * annuityRate(b); });
       if (taxOn && pension > 0) {
         if (retired) otherTaxable += pension;
@@ -3310,6 +3333,23 @@ function yearToggleBtn(s) {
 function yearDetailRow(s, colspan) {
   return String(s.id) === String(expandedSegmentId) ? `<tr class="seg-detail-row"><td colspan="${colspan}">${renderYearDetail(s)}</td></tr>` : "";
 }
+// Rows made from your insurance policies (Family & cover): shown, not edited here
+function isPolicySeg(s) { return /^policies/.test(String(s.contrib_source || "")); }
+function policySegRow(s) {
+  const after = s.contrib_source === "policies-after-work";
+  return `<tr data-seg-id="${escapeHtml(String(s.id))}" class="seg-base-row policy-seg-row">
+    <td class="name-cell"><span class="policy-seg-name">${escapeHtml(s.name || "")}</span> <a href="#" class="rule-tag" data-goto-family title="Change it on the Family &amp; cover tab">from your policies</a></td>
+    <td class="num">${toLakh(s.monthly_amount, 3)}</td><td class="num">${toLakh(s.annual_amount)}</td><td class="num">${Number(s.yoy_growth_pct || 0)}</td>
+    <td class="num">${after ? "after work" : (s.start_year || "")}</td><td class="num">${s.end_year || ""}</td>
+    <td class="muted small">${escapeHtml(s.notes || "")}</td><td></td></tr>`;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-goto-family]");
+  if (!a) return;
+  e.preventDefault();
+  const nav = document.querySelector('.nav-item[data-tab="family"]');
+  if (nav) nav.click();
+});
 function ownAmountsTag(s) {
   const y = new Date().getFullYear();
   const has = (appData.projection_segment_yearly || []).some(o => String(o.segment_id) === String(s.id) &&

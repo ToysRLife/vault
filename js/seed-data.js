@@ -91,6 +91,20 @@ window.EMBEDDED_SEED = {
 `,
   actual_overrides: `id,period,category,amount,notes
 `,
+  family: `id,name,relation,birth_year,earns,earns_until,income_ids,taxpayer,notes
+1,Self,self,1984,true,,"1,2",true,Sample
+2,Asha,spouse,1986,false,,,true,Sample
+3,Riya,child,2015,false,,,false,Sample
+4,Kabir,child,2019,false,,,false,Sample
+5,Ramesh,parent,1956,false,,,true,Sample
+6,Sunita,parent,1959,false,,,true,Sample
+7,HUF,huf,,false,,,true,Sample`,
+  policies: `id,type,plan_type,name,insurer,cover_lakh,deductible_lakh,members,premium,premium_growth_pct,renewal_month,start_year,end_year,in_plan,after_work_premium,nominee,notes
+1,health,employer,Company group cover,Sample Insurer,5,,"1,2,3,4",0,10,4,2018,,false,45000,,Sample
+2,health,floater,Family health plan,Sample Insurer,10,,"1,2,3,4",26000,10,6,2022,,true,,Asha,Sample
+3,health,super_topup,Super top-up,Sample Insurer,50,10,"1,2,3,4",8500,10,6,2022,,true,,Asha,Sample
+4,term,,Term plan,Sample Life,150,,1,18000,0,3,2019,2049,false,,Asha,Sample - premium is in Insurance Premiums
+5,accident,,Personal accident cover,Sample Insurer,50,,1,2400,0,8,2023,,false,,Asha,Sample`,
   goals: `id,name,target_year,target_amount,current_allocation,monthly_contribution,expected_return_pct,priority,linked_segment,notes
 1,Retirement Corpus,2050,50000000,2000000,50000,8,high,Retirement (PF + NPS),Sample - target 25x annual expense
 2,Child Education,2040,5000000,500000,15000,8,high,FD / Fixed Income,Sample - SSY + dedicated SIP

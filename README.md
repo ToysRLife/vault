@@ -182,6 +182,16 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Family & cover
+A tab for who's in your family, how they're covered, and money set aside for emergencies. It's saved in your account as two new tables, `family` and `policies`, with emergency choices kept in your settings.
+- **Your family**: name, relation (you, spouse, child, parent, sibling, HUF), birth year, whether they earn (and which Future-tab income rows are theirs), and whether they're a separate taxpayer. Names show up as holding owners. Your own birth year is your age everywhere. If holdings already have owners, **Start from your holdings' owners** adds them.
+- **Health cover**: policies (family floater, individual, top-up or super top-up with its deductible, employer group) and who each covers. Each person's base and top-up cover is listed with checks: not covered (seniors can now buy at any age); employer-only cover that ends when you stop working, so buy your own at least 3 years before because of waiting periods; and a top-up without a base cover. Premiums marked **Add to my plan** become rows in your plan (Planned Expenses → *Insurance (your policies)*, read-only there) rising each year (10% by default), for life. An employer cover can carry what your own cover would cost, which is added from the year after you stop working (following the FI stop year).
+- **Life cover (term)**: for each earner, the smallest payout that keeps your own plan from running short if their income stopped this year (their work income and new investing stop; everyone else's income and all family expenses continue; loans are paid off). It's shown against the term cover held, with a warning if a policy ends before you reach FI.
+- **Accident, disability & critical illness**: the same policy list, with the income-loss need shown against accident and disability cover (term cover pays only on death).
+- **Emergency money**: an emergency fund target (months of spending, 6 by default) and a parents' health reserve (₹ per parent, for co-pays, medicines and costs before and after a hospital stay). Tick which holdings hold each. Both still count toward FI.
+
+General information from your own numbers, not financial or insurance advice.
+
 ## Investments tab
 Every holding, grouped by category (Equity, FD, Gold, Savings, Retirement, your own categories, then Other):
 - **Category header**: what the category is worth, how much went in, the gain, its share of the total, and what you add to it each month and year (plus any different amount from next year, the step-up and the end year). **+ Add to …** starts a new holding in that category.
