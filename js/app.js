@@ -224,7 +224,27 @@ function getCards() { return getTaxonomy("card"); }
 const INVESTMENT_TERMS = ["Short Term", "Mid Term", "Long Term", "Retirement"];
 const INVESTMENT_CATEGORIES = ["Equity", "FD", "Gold", "Retirement", "Savings", "Business", "Real Estate"];
 // One-line help shown under specific fields in the Add/Edit modal
+// Friendlier names for some fields in the edit form
+const FIELD_LABELS = {
+  "investments.expiry": "Matures (year)",
+  "investments.lock": "Can you use it before it matures?",
+  "investments.contrib_until": "New money until (year)",
+  "investments.tax_free": "Tax-free at maturity?",
+  "investments.goal_id": "Set aside for (family goal)"
+};
+// Suggested maturity settings from a holding's name (you can change them)
+function holdingSuggestion(name) {
+  const n = String(name || "");
+  if (/sukanya|\bssy\b/i.test(n)) return { lock: "ssy", tax_free: "yes", hint: "SSY: deposits for 15 years from opening, half can be used from age 18 for education, and it matures 21 years after opening. Tax-free. Set “New money until” to the opening year + 15." };
+  if (/\bppf\b|public provident/i.test(n)) return { lock: "maturity", tax_free: "yes", hint: "PPF: locked for 15 years from opening (it can be extended), tax-free at maturity." };
+  if (/\bsgb\b|sovereign gold/i.test(n)) return { lock: "", tax_free: "yes", hint: "SGB: matures 8 years after issue and can be redeemed early after 5. The gain at maturity is tax-free only if you bought in the RBI issue and held it throughout; otherwise set Tax-free to No." };
+  if (/\bnsc\b|national savings cert|\bkvp\b|kisan vikas/i.test(n)) return { lock: "maturity", tax_free: "", hint: "Locked until it matures; the interest is taxable." };
+  if (/\bfd\b|fixed deposit|\brd\b|recurring deposit/i.test(n)) return { lock: "", tax_free: "", hint: "An FD can be broken early with a small penalty, so “Any time” fits. Pick a goal if it's for one." };
+  return null;
+}
 const FIELD_HINTS = {
+  "investments.expiry": "The year it matures, e.g. 2036. With a lock or a goal below, your plan uses it.",
+  "investments.goal_id": "Money set aside pays this goal first, in the goal's years, and isn't spent on anything else. What's left afterwards becomes money you can use.",
   "investments.category": "Savings = bank savings account (current value = balance). Each category feeds its own row on the Future tab. Add more in Settings → Investment categories.",
   "investments.return_pct": "Expected return a year, in %. Leave blank to use the category's default from Settings → Investment categories.",
   "investments.notes": "To value it at today's price, add: gold “50 g 22K” · silver “1 kg 999” · mutual fund “125.5 units INF879O01027” (the ISIN is on your statement).",
@@ -303,7 +323,7 @@ function downloadCSV(filename, csvText) {
 }
 
 const CSV_SCHEMAS = {
-  investments: ["id","entity","term","category","expiry","invested_lakh","current_value_lakh","annual_contribution_lakh","return_pct","realized_profit_lakh","owner","client_id","policy_number","due_date","notes"],
+  investments: ["id","entity","term","category","expiry","lock","contrib_until","tax_free","goal_id","invested_lakh","current_value_lakh","annual_contribution_lakh","return_pct","realized_profit_lakh","owner","client_id","policy_number","due_date","notes"],
   loans: ["id","category","outstanding","end_year","emi","notes"],
   real_estate: ["id","property","address","owner","purchase_year","acquired_cost","current_value","outstanding_loan","monthly_rent","annual_contribution","notes"],
   transactions: ["id","date","merchant","amount","category","subcategory","card","source_statement","notes"],
@@ -343,7 +363,7 @@ function importTable(name, file) {
 }
 function coerceNumeric(name, rows) {
   const numFields = {
-    investments: ["invested_lakh","current_value_lakh","annual_contribution_lakh","return_pct","realized_profit_lakh"],
+    investments: ["invested_lakh","current_value_lakh","annual_contribution_lakh","return_pct","realized_profit_lakh","contrib_until"],
     loans: ["outstanding","emi","end_year"],
     real_estate: ["acquired_cost","current_value","outstanding_loan","monthly_rent","annual_contribution","purchase_year"],
     transactions: ["amount"],
@@ -901,8 +921,13 @@ function renderInvestmentGroups() {
     const dr = defReturn(k);
     const body = rows.map(h => {
       const v = cur(h), inv = investedRupees(h), g = v - inv, gp = inv > 0 ? g / inv * 100 : null, a = add(h);
-      const sub = [h.term, h.expiry ? `till ${h.expiry}` : "", Number(h.realized_profit_lakh) ? `realised ₹${Number(h.realized_profit_lakh)}L` : ""].filter(Boolean).join(" · ");
-      const search = [h.entity, h.owner, name, h.category, h.term, h.notes, h.expiry].filter(Boolean).join(" ").toLowerCase();
+      const rule = holdingRule(h), my = holdingMaturesYear(h);
+      const goalOf = rule && rule.goal ? (appData.family_goals || []).find(g => String(g.id) === rule.goal) : null;
+      const goalName = goalOf ? (String(goalOf.name || "").trim() || (window.VaultGoals ? VaultGoals.nameOf(goalOf) : "a goal")) : "";
+      const sub = [h.term, my ? `matures ${my}` : h.expiry ? `till ${h.expiry}` : "", rule && rule.lock === "maturity" ? "locked" : rule && rule.lock === "ssy" ? "half at 18" : "",
+        rule && rule.taxFree ? "tax-free" : "", rule && rule.contribUntil ? `new money until ${rule.contribUntil}` : "", goalName ? `for ${goalName}` : "",
+        Number(h.realized_profit_lakh) ? `realised ₹${Number(h.realized_profit_lakh)}L` : ""].filter(Boolean).join(" · ");
+      const search = [h.entity, h.owner, name, h.category, h.term, h.notes, h.expiry, goalName].filter(Boolean).join(" ").toLowerCase();
       const ret = hasValue(h.return_pct) ? `${+Number(h.return_pct)}` : (dr !== null ? `<span class="muted" title="${escapeHtml(name)} default (Settings)">${dr}</span>` : "");
       return `
         <tr data-inv-id="${escapeHtml(String(h.id))}" data-search="${escapeHtml(search)}" data-value="${Math.round(v)}" data-add="${Math.round(a)}">
@@ -2732,6 +2757,18 @@ function slabTax(taxable, idx = 1) {
 const gainsTaxRate = () => TAX_RULES.ltcg * (1 + TAX_RULES.cess);
 // How a bucket of money is taxed: "equity" (12.5% on gains above ₹1.25L a year), "gains" (12.5% on gains:
 // gold, property, business, other), "interest" (taxed every year: FD, savings), "free" (PF/NPS), "pension"
+// A holding's maturity and what it's for (Investments → ✎): maturity year, lock, new money until, tax-free at maturity, family goal
+function holdingMaturesYear(h) { const m = String((h && h.expiry) || "").match(/(19|20)\d{2}/); return m ? Number(m[0]) : 0; }
+function holdingRule(h) {
+  if (!h) return null;
+  const matures = holdingMaturesYear(h);
+  const lock = matures && (h.lock === "maturity" || h.lock === "ssy") ? h.lock : "";
+  const taxFree = h.tax_free === true || h.tax_free === "true" || h.tax_free === "yes";
+  const goal = h.goal_id != null && String(h.goal_id).trim() !== "" ? String(h.goal_id).trim() : "";
+  const contribUntil = Number(h.contrib_until) || 0;
+  if (!goal && !lock && !(taxFree && matures) && !contribUntil) return null;
+  return { matures, lock, taxFree, goal, contribUntil };
+}
 function taxKind(b) {
   const cc = b.seg && customCategoryOf(b.seg);
   if (cc) return INV_TAX_KINDS.includes(cc.tax) ? cc.tax : "interest";
@@ -2835,6 +2872,37 @@ function simulatePlan(opts = {}) {
   };
   const addTo = (b, amt) => { b.bal += amt; b.cost += amt; };
   if (Number(opts.extraCash) > 0) addTo(extra("liquid", "Insurance payout", defaultRet), Number(opts.extraCash));
+  // Holdings that mature, are locked, are tax-free at maturity, stop new money, or are set aside for a family goal
+  // get their own bucket: it pays its goal first, isn't spent on anything else while locked or set aside, and becomes
+  // money you can use when it matures (no goal) or once its goal is paid.
+  const goalSegs = new Map(expenses.filter(x => x.contrib_source === "goals").map(x => [String(x.id).replace(/^goal-/, ""), x]));
+  const goalLastYear = (x) => { const sy = Number(x.start_year) || 0, ey = Number(x.end_year) || sy, ev = Number(x.every_years) || 0; return ev > 0 ? sy + Math.floor((ey - sy) / ev) * ev : sy; };
+  const held = [];
+  if (!opts.noHoldingRules && (appData.investments || []).some(h => h.goal_id || h.lock || h.tax_free || h.contrib_until)) buckets.slice().forEach(pb => {
+    if (!pb.seg || !["liquid", "locked", "retirement"].includes(pb.role)) return;
+    const src = typeof holdingSourceFor === "function" ? holdingSourceFor(pb.seg) : null;
+    if (!src || src.tab !== "investments" || !(src.rows || []).length) return;
+    const cOf = (h) => (hasValue(h.annual_contribution_lakh) ? Number(h.annual_contribution_lakh) * 100000 : 0);
+    const base = Math.max(contribAtYear(pb.seg, startYear) || 0, src.rows.reduce((t, h) => t + cOf(h), 0));
+    src.rows.forEach(h => {
+      const rule = holdingRule(h);
+      if (!rule) return;
+      const v = Number(h.current_value_lakh || 0) * 100000, share = base > 0 ? Math.min(1, cOf(h) / base) : 0;
+      if (!(v > 0) && !(share > 0)) return;
+      const gainsKind = pb.kind === "equity" || pb.kind === "gains";
+      const cost = taxOn && gainsKind ? (hasValue(h.invested_lakh) && Number(h.invested_lakh) > 0 ? Number(h.invested_lakh) * 100000 : v) : v;
+      const goalSeg = rule.goal ? goalSegs.get(rule.goal) || null : null;
+      const b = { seg: null, name: h.entity || "Holding", role: goalSeg || rule.lock ? "held" : "liquid", part: 1, bal: v, cost: Math.max(0, cost),
+        ret: hasValue(h.return_pct) ? Number(h.return_pct) / 100 : null, retFrom: hasValue(h.return_pct) ? null : pb, hold: h, parentB: pb, share,
+        maturity: rule.matures, lock: rule.lock, contribUntil: rule.contribUntil, taxFree: rule.taxFree, goalSeg, goalLast: goalSeg ? goalLastYear(goalSeg) : 0,
+        kind: rule.taxFree && rule.lock ? "free" : pb.kind, stable: false };
+      if (b.kind === "interest" || b.kind === "free") b.cost = b.bal;
+      pb.bal = Math.max(0, pb.bal - v);
+      pb.cost = Math.max(0, pb.cost - (gainsKind ? Math.min(cost, pb.cost) : v));
+      pb.carved = Math.min(1, (pb.carved || 0) + share);
+      buckets.push(b); held.push(b);
+    });
+  });
   // opts.trackDraws: also record, each year, how much is sold from each category (for "After FI: how to pull")
   const track = !!opts.trackDraws;
   const labelOf = (b) => {
@@ -2869,8 +2937,9 @@ function simulatePlan(opts = {}) {
   // Which money is spent first; within a group, in proportion to what's there
   const spendGroups = () => {
     const u = usable().filter(b => b.bal > 0);
-    if (TX.order === "fd_first") return [u.filter(b => b.kind === "interest"), u.filter(b => b.kind === "gains"), u.filter(b => b.kind === "equity")];
-    if (TX.order === "equity_first") return [u.filter(b => b.kind === "equity"), u.filter(b => b.kind === "gains"), u.filter(b => b.kind === "interest")];
+    const fixedish = (b) => b.kind === "interest" || b.kind === "free";
+    if (TX.order === "fd_first") return [u.filter(fixedish), u.filter(b => b.kind === "gains"), u.filter(b => b.kind === "equity")];
+    if (TX.order === "equity_first") return [u.filter(b => b.kind === "equity"), u.filter(b => b.kind === "gains"), u.filter(fixedish)];
     return [u];
   };
   const allocate = (W) => {
@@ -2899,8 +2968,8 @@ function simulatePlan(opts = {}) {
     const idx = taxOn && TX.indexed ? Math.pow(1 + TX.inflation, i) : 1;
     let exemptLeft = TAX_RULES.equityExempt * idx;
     let income = 0, pension = 0, expense = 0, contrib = 0, drawn = 0, unpaid = 0, leftover = 0, lateContrib = 0;
-    let tax = 0, gainsTax = 0, incomeTax = 0, interestEarned = 0, otherTaxable = 0;
-    const drawList = [], evs = [];
+    let tax = 0, gainsTax = 0, incomeTax = 0, interestEarned = 0, otherTaxable = 0, fromGoals = 0;
+    const drawList = [], evs = [], goalDue = {};
     const equityGainsTax = (g) => { const t = Math.max(0, g - exemptLeft) * gainsTaxRate(); exemptLeft = Math.max(0, exemptLeft - g); return t; };
     if (i > 0) {
       incomes.forEach(s => {
@@ -2914,7 +2983,9 @@ function simulatePlan(opts = {}) {
           if (year > lastWork) expense += Number(s.annual_amount || 0) * Math.pow(1 + Number(s.yoy_growth_pct || 0) / 100, year - (Number(s.start_year) || startYear)) * expScale;
           return;
         }
-        expense += contribAtYear(s, year) * expScale;
+        const a = contribAtYear(s, year) * expScale;
+        if (s.contrib_source === "goals" && a > 0) goalDue[String(s.id).replace(/^goal-/, "")] = a;
+        expense += a;
       });
       buckets.forEach(b => { if (b.role === "annuity") pension += b.bal * annuityRate(b); });
       if (taxOn && pension > 0) {
@@ -2923,13 +2994,15 @@ function simulatePlan(opts = {}) {
       }
       const yearRet = {};
       const retFor = (b) => {
-        if (!b.seg) return b.ret;
+        if (!b.seg) return b.retFrom ? retFor(b.retFrom) : b.ret;
         if (!opts.randomReturn) return returnAtYear(b.seg, year);
         if (!(b.seg.id in yearRet)) yearRet[b.seg.id] = opts.randomReturn(b.seg, year);
         return yearRet[b.seg.id];
       };
       buckets.forEach(b => {
-        const c = working && b.seg ? contribAtYear(b.seg, year) * b.part : 0;
+        const c = working && b.seg ? contribAtYear(b.seg, year) * b.part * (1 - (b.carved || 0))
+          : working && b.hold && b.share > 0 && !b.released && (!b.contribUntil || year <= b.contribUntil) && (!b.maturity || year < b.maturity)
+            ? contribAtYear(b.parentB.seg, year) * b.parentB.part * b.share : 0;
         contrib += c;
         if (b.role === "annuity") { b.bal += c; return; }        // pays a pension instead of growing
         if ((b.role === "retirement" || b.role === "locked") && flags.unlocked) { lateContrib += c; b.bal = 0; return; }
@@ -2989,11 +3062,53 @@ function simulatePlan(opts = {}) {
         flags.unlocked = true;
       }
       if (lateContrib) { if (!fdB) fdB = extra("liquid", "PF/NPS after unlock", defaultRet); addTo(fdB, lateContrib); }
+      if (held.length) {
+        const saleTax = (b, g) => (!taxOn || g <= 0 ? 0 : b.kind === "equity" ? equityGainsTax(g) : b.kind === "gains" ? g * gainsTaxRate() : 0);
+        held.forEach(b => {
+          if (b.released || !b.maturity || year < b.maturity || b.matured) return;
+          b.matured = true;
+          let amt = b.bal;
+          if (!b.taxFree) { const t = saleTax(b, Math.max(0, b.bal - b.cost)); gainsTax += t; amt -= t; }
+          if (b.goalSeg && b.goalLast >= year) {           // matured before its goal: kept for it, earning like an FD
+            b.bal = amt; b.cost = amt; b.kind = "interest"; b.lock = ""; b.retFrom = fdB || null; b.ret = fdB ? null : defaultRet;
+            if (track) evs.push({ type: "mature", name: b.name, amount: amt, to: `kept for ${b.goalSeg.name}` });
+          } else {                                          // no goal (or it's past): it becomes money you can use
+            if (!fdB) fdB = extra("liquid", "Matured savings", defaultRet);
+            addTo(fdB, amt);
+            if (track) evs.push({ type: "mature", name: b.name, amount: amt, to: labelOf(fdB) });
+            b.bal = 0; b.cost = 0; b.released = true;
+          }
+        });
+        held.forEach(b => {                                // a goal is paid from the money set aside for it first
+          const gid = b.goalSeg ? String(b.goalSeg.id).replace(/^goal-/, "") : "";
+          if (!gid || b.released || !(goalDue[gid] > 0.5) || b.bal <= 0.5) return;
+          let avail = 0;
+          if (!b.lock || b.matured) avail = b.bal;
+          else if (b.lock === "ssy") { if (b.halfCap == null) b.halfCap = b.bal * 0.5; avail = Math.min(b.bal, b.halfCap); }   // SSY: half from 18 for education
+          if (avail <= 0.5) return;
+          const gf = (b.kind === "equity" || b.kind === "gains") && taxOn ? Math.max(0, (b.bal - b.cost) / b.bal) : 0;
+          const per = 1 - gf * gainsTaxRate();
+          const w = Math.min(avail, goalDue[gid] / (per > 0 ? per : 1));
+          const t = saleTax(b, w * gf), net = w - t;
+          b.cost = Math.max(0, b.cost * (1 - w / b.bal)); b.bal = Math.max(0, b.bal - w);
+          if (b.lock === "ssy" && !b.matured) b.halfCap -= w;
+          gainsTax += t; goalDue[gid] -= net; fromGoals += net;
+          if (track) evs.push({ type: "goal", goalId: gid, name: b.goalSeg.name, from: b.name, amount: net });
+        });
+        held.forEach(b => {                                // its goal is paid: what's left is yours to use
+          if (b.released || !b.goalSeg || year < b.goalLast || (b.lock && !b.matured)) return;
+          if (track && b.bal > 0.5) evs.push({ type: "freed", name: b.name, amount: b.bal, from: b.goalSeg.name });
+          b.goalSeg = null; b.role = "liquid";
+        });
+        held.forEach(b => {                                // locked with no goal waiting: stays locked until it matures
+          if (!b.released && !b.goalSeg && b.role === "held" && (!b.lock || b.matured)) b.role = "liquid";
+        });
+      }
       // After you stop working: slab tax on interest, pension and other income, paid from this year's cash
       let slab = 0;
       if (taxOn && retired) { slab = slabTax(interestEarned + otherTaxable, idx); incomeTax += slab; }
       // Cash flow for the year
-      const net = income + pension - expense - contrib - slab;
+      const net = income + pension + fromGoals - expense - contrib - slab;
       if (net < 0) {
         const need = -net, have = usableTotal();
         const taxOf = (amounts) => {
@@ -3044,7 +3159,7 @@ function simulatePlan(opts = {}) {
     }
     const use = usableTotal();
     rows.push({
-      year, age: ageIn(year), working, retired, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover,
+      year, age: ageIn(year), working, retired, income: income + pension, pension, expense, contrib, drawn, unpaid, leftover, fromGoals,
       total, usable: use, locked: total - use, tax, gainsTax, incomeTax, taxTotal,
       retirement: sumRole("retirement"), annuity: sumRole("annuity"), propertyKeep: sumRole("property-keep"),
       stable: buckets.filter(b => b.stable).reduce((t, b) => t + b.bal, 0),
@@ -4607,6 +4722,18 @@ function openEditModal(entityName, id, prefill = {}) {
       inputHtml = `<select data-field="${col}">${investmentCategoryChoices(val).map(o => `<option value="${escapeHtml(o.value)}"${o.selected ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>`;
     } else if (entityName === "investments" && col === "return_pct") {
       inputHtml = `<input type="number" step="0.1" min="-50" max="100" data-field="${col}" value="${escapeHtml(val)}" placeholder="Blank = category default">`;
+    } else if (entityName === "investments" && col === "lock") {
+      inputHtml = `<select data-field="lock">${[["", "Any time"], ["maturity", "No: locked until it matures"], ["ssy", "SSY: half from age 18 for education, the rest at maturity"]].map(([v, l]) => `<option value="${v}"${String(val || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    } else if (entityName === "investments" && col === "tax_free") {
+      const on = val === true || val === "true" || val === "yes";
+      inputHtml = `<select data-field="tax_free"><option value=""${on ? "" : " selected"}>No</option><option value="yes"${on ? " selected" : ""}>Yes</option></select>`;
+    } else if (entityName === "investments" && col === "goal_id") {
+      const gs = appData.family_goals || [];
+      inputHtml = `<select data-field="goal_id"><option value="">Not set aside</option>${gs.map(g => { const nm = String(g.name || "").trim() || (window.VaultGoals && VaultGoals.nameOf ? VaultGoals.nameOf(g) : "Goal " + g.id); const off = !(g.in_plan === true || g.in_plan === "true"); return `<option value="${escapeHtml(String(g.id))}"${String(val) === String(g.id) ? " selected" : ""}>${escapeHtml(nm)}${off ? " (not in your plan)" : ""}</option>`; }).join("")}</select>${gs.length ? "" : `<span class="muted small">Add family goals on the Goals tab first.</span>`}`;
+    } else if (entityName === "investments" && col === "contrib_until") {
+      inputHtml = `<input type="number" min="1990" max="2120" data-field="contrib_until" value="${escapeHtml(val)}" placeholder="blank = as long as you invest">`;
+    } else if (entityName === "investments" && col === "expiry") {
+      inputHtml = `<input type="text" data-field="expiry" value="${escapeHtml(val)}" placeholder="e.g. 2036">`;
     } else if (entityName === "investments" && col === "owner") {
       inputHtml = `<input type="text" list="dl-inv-owner" data-field="${col}" value="${escapeHtml(val)}" autocomplete="off" placeholder="Pick existing or type new">`;
     } else if (entityName === "real_estate" && col === "owner") {
@@ -4621,13 +4748,29 @@ function openEditModal(entityName, id, prefill = {}) {
     const hint = FIELD_HINTS[entityName + "." + col];
     return `
       <div class="form-row">
-        <label>${col.replace(/_/g, " ")}</label>
+        <label>${escapeHtml(FIELD_LABELS[entityName + "." + col] || col.replace(/_/g, " "))}</label>
         ${inputHtml}
-        ${hint ? `<span class="muted small">${escapeHtml(hint)}</span>` : ""}
+        ${hint ? `<span class="muted small">${escapeHtml(hint)}</span>` : ""}${entityName === "investments" && col === "lock" ? `<span class="muted small" id="hold-suggest"></span>` : ""}
       </div>
     `;
   }).join("");
 
+  // Holdings: suggested maturity settings from the name (only fills blanks you haven't touched)
+  if (entityName === "investments") {
+    const nameInp = $("#modal-body [data-field='entity']"), lockSel = $("#modal-body [data-field='lock']"), taxSel = $("#modal-body [data-field='tax_free']"), hintEl = $("#hold-suggest");
+    const touched = { lock: !!(row && row.lock), tax_free: !!(row && row.tax_free) };
+    if (lockSel) lockSel.addEventListener("change", () => { touched.lock = true; });
+    if (taxSel) taxSel.addEventListener("change", () => { touched.tax_free = true; });
+    const suggest = () => {
+      const sg = holdingSuggestion(nameInp ? nameInp.value : "");
+      if (hintEl) hintEl.textContent = sg ? "Suggested: " + sg.hint : "";
+      if (!sg) return;
+      if (lockSel && !touched.lock) lockSel.value = sg.lock;
+      if (taxSel && !touched.tax_free) taxSel.value = sg.tax_free;
+    };
+    if (nameInp) nameInp.addEventListener("input", suggest);
+    suggest();
+  }
   // Filter subcategory datalist when category changes
   if (entityName === "transactions") {
     const catInp = $("#modal-body input[data-field='category']");

@@ -182,6 +182,20 @@ Vault then sets the holding's value to **grams × today's rate**. The Dashboard 
 
 **Today's rate** is the international gold price in rupees from a free daily feed ([fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) on jsDelivr), plus India's import duty (default 15%, the rate since 13 May 2026; change it on the Gold card). It's checked when you open Vault, at most every 6 hours. Prefer your jeweller's price? Type it on the Gold card or say "gold rate is 12,500 per gram" in Simple mode; it's used until you switch back. The price download sends nothing about you. Offline, the last rate is kept.
 
+## Maturing and set-aside holdings
+Each holding (Investments → ✎) can say when it matures and what it's for. Your FI plan uses all of it:
+- **Matures (year)**, and **Can you use it before it matures?**: *Any time*, *No, locked until it matures*, or *SSY: half from age 18 for education, the rest at maturity*.
+- **New money until (year)**: for example SSY, which takes deposits for 15 years from opening. The plan stops that holding's contributions after this year.
+- **Tax-free at maturity?**: SSY, PPF, and an SGB bought in the RBI issue and held throughout. Locked tax-free money grows without tax, and at maturity there's no tax on the gain.
+- **Set aside for (family goal)**: SSY for a child's college, an FD for a wedding, a fund for the car. Set-aside money pays its goal first, in the goal's years (within the lock rules), and isn't spent on anything else. If it matures before the goal, it's kept for the goal and earns like an FD. Once the goal is paid, anything left becomes money you can use.
+- When it matures with no goal waiting, it becomes money you can use (FD), the same way PF/NPS unlock works.
+
+Names suggest settings: SSY, PPF, SGB, NSC/KVP and FD get a suggested lock and tax setting you can change. A holding with only a maturity date and no other setting is treated as before. In your plan, locked and set-aside money isn't counted as money you can spend. The goals it pays need less from the rest, so the FI number reflects money already set aside.
+
+The Investments rows show "matures 2037 · half at 18 · tax-free · new money until 2031 · for Riya's college" (search finds holdings by goal too). The Goals tab shows what's set aside for each goal and how much of it that pays, and the After FI card lists maturities and goals paid from set-aside money.
+
+General information; check your SGB's tax treatment with your CA.
+
 ## Family goals (Goals tab)
 Big family costs your plan pays for, saved in your account as the table `family_goals`. Add one with a quick button: **Kids' college**, **Wedding / gift**, **Car**, **Renovation**, **Parents' health** or **Other**.
 - Each goal is a cost in today's money that rises at its own rate (defaults: college 8%, medical 8%, wedding 6%, renovation 6%, car 5%). It happens once, every year for a while (college), or every N years (a car every 10 years until your age 75, less what the old car sells for; parents' health every 3 years until their age 90).
