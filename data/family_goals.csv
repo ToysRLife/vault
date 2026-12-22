@@ -1,0 +1,7 @@
+id,kind,name,member_id,birth_year,start_age,years,first_year,every_years,last_year,last_age,cost_lakh,inflation_pct,resale_pct,in_plan,plan_category,notes
+1,college,,3,,18,4,,,,,6,8,,true,,Sample
+2,college,,4,,18,4,,,,,6,8,,true,,Sample
+3,wedding,,3,,27,,,,,,20,6,,true,,Sample
+4,car,,,,,,2028,10,,75,10,5,25,true,,Sample
+5,renovation,,,,,,2030,12,,,8,6,,true,,Sample
+6,parents,,5,,,,2027,3,,90,2,8,,true,,Sample

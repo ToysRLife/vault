@@ -550,17 +550,24 @@
     <section id="goals" class="view">
       <div class="page-header">
         <div>
-          <h1>Financial Goals</h1>
-          <p class="page-sub">Time-bound milestones · on-track tracking with required-contribution math</p>
-        </div>
-        <div class="view-actions">
-          <button class="btn ghost" id="btn-add-goal">+ Add Goal</button>
-          <label class="btn ghost">Import<input type="file" id="import-goals" accept=".csv" hidden></label>
-          <button class="btn primary" id="btn-export-goals">Export</button>
+          <h1>Goals</h1>
+          <p class="page-sub">Big family costs your plan pays for, and money you're saving towards</p>
         </div>
       </div>
-      <div class="summary-row" id="goals-summary"></div>
-      <div id="goals-list"></div>
+      <!-- Family goals: college, weddings, car, renovation, parents' health… in your FI plan (js/goals.js) -->
+      <div id="family-goals"></div>
+      <div class="card savings-goals-card">
+        <div class="card-head">
+          <h3>Savings goals</h3>
+          <div class="view-actions">
+            <button class="btn btn-sm ghost" id="btn-add-goal">+ Add savings goal</button>
+            <label class="btn btn-sm ghost">Import<input type="file" id="import-goals" accept=".csv" hidden></label>
+            <button class="btn btn-sm ghost" id="btn-export-goals">Export</button>
+          </div>
+        </div>
+        <div class="summary-row" id="goals-summary"></div>
+        <div id="goals-list"></div>
+      </div>
     </section>
 
     <!-- FUTURE PROJECTIONS -->
@@ -757,6 +764,7 @@
   <script src="js/mixsim.js"></script>
   <script src="js/fipull.js"></script>
   <script src="js/family.js"></script>
+  <script src="js/goals.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/simple.js"></script>

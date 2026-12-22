@@ -2287,3 +2287,16 @@ input:focus, select:focus, textarea:focus {
 .policy-overlap { margin: 0 0 10px; }
 .policy-seg-row td.policy-seg-cell { display: table-cell; }
 .policy-seg-row .policy-seg-sub { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 2px; white-space: normal; }
+
+/* Family goals (Goals tab, js/goals.js) */
+.goal-tiles { margin-bottom: 16px; }
+.goal-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal-head-row { flex-wrap: wrap; gap: 10px; }
+.goal-table td { vertical-align: top; }
+.goal-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.goal-chart { height: 280px; position: relative; }
+.savings-goals-card .goal-card { box-shadow: none; border: 1px solid var(--border); }
+.goal-seg-row .policy-seg-sub { white-space: nowrap; }
+.goal-seg-row td.policy-seg-cell .policy-seg-sub { white-space: normal; }
+.goal-table td.num { white-space: normal; }
+.goal-table td.num .fam-sub { white-space: normal; }
