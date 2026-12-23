@@ -2025,6 +2025,8 @@ input:focus, select:focus, textarea:focus {
 
 /* Mutual funds card: totals and one tile per account */
 #funds-card .summary .meta { display: block; font-size: 12px; color: var(--text-muted); }
+.market-row .mk-etf .meta { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.mk-misfiled .btn-sm { margin-left: 4px; }
 #funds-card .gain-pos { color: var(--success, #16a34a); }
 #funds-card .gain-neg { color: var(--danger, #dc2626); }
 #funds-card .mf-accounts { margin-top: 10px; }

@@ -284,6 +284,7 @@ Where the lines meet is your FI year, marked on the chart. Above it: when you're
 Like gold (`js/markets.js`):
 - **Silver**: holdings whose category or name says "silver" are valued by weight from their notes ("1 kg 999", "500 g 925", "10 tola"; purity 999 by default, 925 for jewellery) at the international silver price in rupees (the same daily feed as gold) plus India's import duty (15% since 13 May 2026, editable), or your own rate per gram.
 - **Mutual funds**: a holding whose notes have the fund's **ISIN** and **units** ("125.5 units INF879O01027") is valued at units × the latest NAV from [mf.captnemo.in](https://mf.captnemo.in) (public, CORS-enabled, AMFI data). Refreshed when older than 6 hours, or with **↻ Refresh prices**.
+- **Gold and silver ETFs and funds** (GOLDBEES, SILVERBEES, a gold FoF): priced like any fund, from their ISIN and units ("500 units INF204KB17I5"), never by weight. File them under **Gold** or **Silver** so your plan taxes and spends them as gold or silver, not equity. The Gold and Silver cards show them as their own **ETFs & funds** tile beside physical metal (a card with only ETFs shows just that). A gold or silver fund filed under another category, e.g. Equity, is pointed out on the card with a **Move to Gold / Silver** button. The *Tax-free gains to book* card never picks them, since gold isn't equity for tax. Multi-asset funds and funds holding both metals stay as they are.
 - The **Dashboard** shows the **Gold**, **Silver** and **Mutual funds** cards side by side in one row, with the key numbers only (the holdings themselves stay on the Investments tab). The Mutual funds card also shows worth today, invested and gain, plus **one tile per account** from each fund's **Owner** (for example Self or HUF), with that account's value, invested and gain %. Gain counts only funds with an *Invested* amount. Prices are kept with your settings so they show offline. Stocks aren't priced yet (no free browser-friendly source without a key).
 
 ## Simple Mode: Suggestions and Your Savings
@@ -307,6 +308,7 @@ Simple mode understands part of a fund's name and its **Owner**, and asks when a
 - **A fund's ISIN** points straight at it: "SIP 10,000 in INF179K01XQ0".
 - **New fund**: "new HUF mutual fund Axis Bluechip 50,000 INF846K01DP8" (owner HUF, named like your other HUF funds; the units are worked out once its price is in), or "bought 500 units of INF846K01DP8 Axis Bluechip for 50,000". Without an ISIN it's added at the amount you say, and isn't priced daily.
 - **Questions**: "How much are my mutual funds worth?" gives the total and each account.
+- **ETFs by name**: "bought 500 goldbees for 51,000" or "Ruby bought 300 silver bees for 42,000" (GOLDBEES and SILVERBEES need no ISIN); "bought goldbees for 51,000" works out the units at today's NAV. Any other ETF works with its ISIN: "bought 200 units of INF… HDFC Gold ETF for 20,000". A fund named by its ISIN is always counted in units, even with "gold" in its name, and a gold or silver ETF or fund goes under **Gold** or **Silver**.
 
 ## Credit Card Statement Parsing
 
