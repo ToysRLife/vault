@@ -42,6 +42,7 @@
   function isSilverHolding(h) {
     if (!h || (typeof isSavingsCategory === "function" && isSavingsCategory(h.category))) return false;
     if (window.VaultGold && window.VaultGold.isGoldHolding(h)) return false;     // gold wins
+    if (ISIN_RE.test(String(h.notes || ""))) return false;                     // a silver ETF or fund: priced by NAV (below)
     return /silver/i.test(String(h.category || "")) || /\bsilver\b/i.test(String(h.entity || ""));
   }
   // { grams, fineness } for a silver holding whose name or notes give a weight, else null
@@ -130,6 +131,59 @@
     const units = u ? parseFloat(u[1].replace(/,/g, "")) : NaN;
     return { isin: i[1].toUpperCase(), units: units > 0 ? units : null };
   }
+  /* ---------- gold and silver ETFs and funds (GOLDBEES, SILVERBEES, gold FoFs): priced by NAV, shown on the Gold / Silver cards ---------- */
+  const MULTI_RE = /\b(multi|asset allocation|balanced|hybrid|dynamic)\b/i;
+  // "Gold", "Silver" or "" from a fund's name (yours or AMFI's); a fund holding both, or a multi-asset fund, is neither
+  function metalOfText(text) {
+    const t = String(text || "").toLowerCase();
+    if (MULTI_RE.test(t)) return "";
+    const gold = /\bgold\b|goldbees/.test(t), silver = /\bsilver\b|silverbees/.test(t);
+    return gold && !silver ? "Gold" : silver && !gold ? "Silver" : "";
+  }
+  // The metal of a holding priced by NAV: its category if that's Gold or Silver, else its name or AMFI name
+  function metalOf(h) {
+    const p = parseFund(h);
+    if (!p) return "";
+    const cat = String(h.category || "").trim();
+    if (/^gold$/i.test(cat)) return "Gold";
+    if (/silver/i.test(cat)) return "Silver";
+    const n = navFor(p.isin);
+    return metalOfText(String(h.entity || "") + " " + (n ? n.name : ""));
+  }
+  // The category to file a gold or silver fund under: Gold, or your own silver category if you have one, else "Silver"
+  function metalCategoryName(metal) {
+    if (metal !== "Silver") return "Gold";
+    const own = typeof investmentCategories === "function" ? investmentCategories().find((c) => /silver/i.test(c.name || "")) : null;
+    return own ? own.name : "Silver";
+  }
+  const inMetalCategory = (h, metal) => (metal === "Gold" ? /^gold$/i.test(String(h.category || "").trim()) : /silver/i.test(String(h.category || "")));
+  function metalFunds(metal) {
+    const rows = (appData.investments || []).filter((h) => metalOf(h) === metal);
+    const value = rows.reduce((t, h) => t + Math.round((Number(h.current_value_lakh) || 0) * 100000), 0);
+    return { rows, value, misfiled: rows.filter((h) => !inMetalCategory(h, metal)) };
+  }
+  // The ETF tile and the "filed under Equity" note for the Gold or Silver card
+  function metalFundsHtml(metal) {
+    const f = metalFunds(metal);
+    if (!f.rows.length) return { tile: "", note: "", count: 0 };
+    const names = f.rows.map((h) => escapeHtml(h.entity || "A fund"));
+    const to = metalCategoryName(metal);
+    const tile = `<div class="summary mk-etf"><span class="label">${metal} ETFs &amp; funds</span><span class="value">${escapeHtml(fmtINR(f.value))}</span><span class="meta">${f.rows.length === 1 ? names[0] : f.rows.length + " holdings"} · priced daily by NAV</span></div>`;
+    const note = f.misfiled.length ? `<div class="mk-misfiled">${f.misfiled.map((h) => `<p class="muted small"><b>${escapeHtml(h.entity || "A fund")}</b>${h.owner ? " (" + escapeHtml(h.owner) + ")" : ""} is filed under ${escapeHtml(String(h.category || "no category"))}, so your plan counts it as ${/^equity$/i.test(String(h.category || "").trim()) ? "equity (taxed and spent like shares)" : "that"}. <button type="button" class="btn ghost btn-sm" data-mk-move="${escapeHtml(String(h.id))}" data-to="${escapeHtml(to)}">Move to ${escapeHtml(to)}</button></p>`).join("")}</div>` : "";
+    return { tile, note, count: f.rows.length };
+  }
+  function wireMetalFunds(card) {
+    card.querySelectorAll("[data-mk-move]").forEach((b) => {
+      b.onclick = () => {
+        const h = (appData.investments || []).find((x) => String(x.id) === b.dataset.mkMove);
+        if (!h) return;
+        h.category = b.dataset.to;
+        if (typeof toast === "function") toast("Moved " + (h.entity || "the fund") + " to " + b.dataset.to, "ok");
+        afterChange();
+      };
+    });
+  }
+
   // Latest NAV we have for a fund: { nav, date } (or null)
   function navFor(isin) {
     const n = fundState()[String(isin || "").toUpperCase()];
@@ -217,7 +271,16 @@
     const card = document.getElementById("silver-card");
     if (!card) return;
     const rows = (appData.investments || []).filter(isSilverHolding);
-    if (!rows.length) { card.hidden = true; card.innerHTML = ""; return; }
+    const etf = metalFundsHtml("Silver");
+    if (!rows.length && !etf.count) { card.hidden = true; card.innerHTML = ""; return; }
+    if (!rows.length) {            // only ETFs or funds: no weight or rate to show
+      card.hidden = false;
+      card.innerHTML = `
+      <div class="card-head"><h3>Silver</h3><span class="card-sub">Silver ETFs and funds, valued at their daily NAV</span></div>
+      <div class="summary-row">${etf.tile}</div>${etf.note}`;
+      wireMetalFunds(card);
+      return;
+    }
     const s = silverState(), r = silverRate();
     const parsed = rows.map((h) => ({ h, p: parseSilver(h) }));
     const grams = parsed.reduce((t, x) => t + (x.p ? x.p.grams : 0), 0);
@@ -230,8 +293,10 @@
       <div class="summary-row">
         <div class="summary"><span class="label">Total silver</span><span class="value">${grams ? weight(grams) : "—"}</span></div>
         <div class="summary"><span class="label">Worth today</span><span class="value">${escapeHtml(fmtINR(value))}</span></div>
+        ${etf.tile}
         <div class="summary"><span class="label">Rate per gram · 999</span><span class="value">${r ? rs(r) : "—"}</span></div>
       </div>
+      ${etf.note}
       ${missing.length ? `<p class="muted small">${missing.join(", ")} ${missing.length === 1 ? "has" : "have"} no weight in the notes, so the value is as typed. Add e.g. “1 kg 999” to value it by weight.</p>` : ""}
       <p class="muted small">${Number(s.manual) > 0 ? `Using <b>your rate</b> ${rs(s.manual)}/g for 999 silver.`
         : s.intl ? `International silver price for ${escapeHtml(s.price_date || "today")} is ${rs(s.intl)}/g; plus ${escapeHtml(String(s.duty_pct))}% India import duty = <b>${rs(r)}/g</b> for 999. Checked ${escapeHtml(stamp(s.fetched_at))}.`
@@ -246,6 +311,7 @@
           ${Number(s.manual) > 0 ? '<button type="button" class="btn ghost" data-mk="silver-use-live">Use online price</button>' : ""}
         </div>
       </details>`;
+    wireMetalFunds(card);
     const q = (k) => card.querySelector(`[data-mk="${k}"]`);
     q("silver-refresh").onclick = async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Getting today's price…";
@@ -334,7 +400,8 @@
     Promise.all([refreshSilver(false), refreshFunds(false)]).then(([a, b]) => { if (a || b) afterChange(); });
   }
 
-  window.VaultMarkets = { isSilverHolding, parseSilver, silverRate, parseFund, navFor, notesWithUnits, ISIN_RE, apply, refreshSilver, refreshFunds, afterChange, start, renderSilverCard, renderFundsCard, store };
+  window.VaultMarkets = { isSilverHolding, parseSilver, silverRate, parseFund, navFor, notesWithUnits, ISIN_RE, apply,
+    metalOf, metalOfText, metalCategoryName, metalFunds, metalFundsHtml, wireMetalFunds, refreshSilver, refreshFunds, afterChange, start, renderSilverCard, renderFundsCard, store };
   window.renderSilverCard = renderSilverCard;
   window.renderFundsCard = renderFundsCard;
   document.addEventListener("DOMContentLoaded", () => { if (!window.VaultCloud) start(); });

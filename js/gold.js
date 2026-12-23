@@ -178,16 +178,26 @@
     const card = document.getElementById("gold-card");
     if (!card) return;
     const s = summary();
-    if (!s.rows.length) { card.hidden = true; card.innerHTML = ""; return; }
+    const MK = window.VaultMarkets, etf = MK && MK.metalFundsHtml ? MK.metalFundsHtml("Gold") : { tile: "", note: "", count: 0 };
+    if (!s.rows.length && !etf.count) { card.hidden = true; card.innerHTML = ""; return; }
     card.hidden = false;
+    if (!s.rows.length) {          // only gold ETFs or funds (GOLDBEES, a gold FoF): no grams or rate to show
+      card.innerHTML = `
+      <div class="card-head"><h3>Gold</h3><span class="card-sub">Gold ETFs and funds, valued at their daily NAV</span></div>
+      <div class="summary-row">${etf.tile}</div>${etf.note}`;
+      MK.wireMetalFunds(card);
+      return;
+    }
     const settingsOpen = !!(card.querySelector(".gold-settings") || {}).open;   // stays open while you change the price
     card.innerHTML = `
       <div class="card-head"><h3>Gold</h3><span class="card-sub">Grams are read from each gold holding's notes, e.g. “50 g 22K” or “12 units” for SGB</span></div>
       <div class="summary-row">
         <div class="summary"><span class="label">Total gold</span><span class="value">${s.grams ? grams(s.grams) : "—"}</span></div>
         <div class="summary"><span class="label">Worth today</span><span class="value">${escapeHtml(fmtINR(s.value))}</span></div>
+        ${etf.tile}
         <div class="summary"><span class="label">Rate per gram · 24K / 22K</span><span class="value">${s.rate24 ? rs(s.rate24) + " / " + rs(s.rate22) : "—"}</span></div>
       </div>
+      ${etf.note}
       ${s.rows.some(r => !r.grams) ? `<p class="muted small gold-missing">${(() => { const m = s.rows.filter(r => !r.grams); return `${m.map(r => escapeHtml(r.h.entity || "A gold holding")).join(", ")} ${m.length === 1 ? "has" : "have"} no grams in ${m.length === 1 ? "its" : "their"} notes, so ${m.length === 1 ? "its value is" : "their values are"} as typed. Add e.g. “50 g 22K” to the notes to value ${m.length === 1 ? "it" : "them"} by weight.`; })()}</p>` : ""}
       <p class="muted small gold-line">${rateLine(s)}</p>
       <details class="gold-settings">
@@ -201,6 +211,7 @@
       </div>
       </details>`;
     if (settingsOpen) card.querySelector(".gold-settings").open = true;
+    if (etf.count) MK.wireMetalFunds(card);
     card.querySelector("#gold-refresh").onclick = async (e) => {
       const b = e.currentTarget;
       b.disabled = true; b.textContent = "Getting today's price…";

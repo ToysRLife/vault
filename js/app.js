@@ -880,6 +880,7 @@ function equityGainsPlan() {
   (appData.investments || []).forEach(h => {
     const v = Number(h.current_value_lakh || 0) * 100000, c = hasValue(h.invested_lakh) ? Number(h.invested_lakh) * 100000 : 0;
     if (!isEq(h) || !(v > 0) || !(c > 0) || v <= c) return;
+    if (window.VaultMarkets && VaultMarkets.metalOf && VaultMarkets.metalOf(h)) return;   // a gold or silver ETF/fund filed under Equity isn't equity for tax
     const k = M.keyOf(h.owner);
     (people[k] = people[k] || []).push({ h, value: v, gain: v - c, frac: (v - c) / v });
   });

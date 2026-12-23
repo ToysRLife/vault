@@ -78,6 +78,30 @@
   const MK = () => window.VaultMarkets || null;
   const ISIN_IN = /\b(inf[0-9a-z]{9})\b/i;
   const UNITS_SAID = /(\d[\d,]*(?:\.\d+)?)\s*units?\b/;
+  // ETFs you can name by their NSE symbol instead of the ISIN (ISINs checked against AMFI data)
+  const ETF_TICKERS = [
+    { key: "goldbees", re: /\bgold ?bees\b/, isin: "INF204KB17I5", name: "Nippon India ETF Gold BeES (GOLDBEES)", metal: "Gold" },
+    { key: "silverbees", re: /\bsilver ?bees\b/, isin: "INF204KC1402", name: "Nippon India Silver ETF (SILVERBEES)", metal: "Silver" }
+  ];
+  const tickerByIsin = (isin) => ETF_TICKERS.find((e) => e.isin === String(isin || "").toUpperCase()) || null;
+  // "bought 500 goldbees for 51,000" → "bought 500 units of goldbees inf204kb17i5 for 51,000";
+  // "bought goldbees for 51,000" → "… mutual fund goldbees inf204kb17i5 …" (a new fund, units at today's NAV)
+  function withTicker(t) {
+    const e = ETF_TICKERS.find((x) => x.re.test(t));
+    if (!e) return t;
+    let out = t.replace(new RegExp("(\\d[\\d,]*(?:\\.\\d+)?)\\s+(?:units?\\s+(?:of\\s+)?)?(" + e.re.source + ")"), "$1 units of $2");
+    const isin = ISIN_IN.test(out) ? "" : " " + e.isin.toLowerCase();
+    if (!UNITS_SAID.test(out) && !/\b(mutual ?funds?|mf)\b/.test(out)) out = out.replace(e.re, (m) => "mutual fund " + m);
+    return out.replace(e.re, (m) => e.key + isin);
+  }
+  // What a new fund is filed under: Gold or Silver for a gold or silver ETF/fund, else Equity
+  function fundCategory(isin, said) {
+    const m = MK(), tk = tickerByIsin(isin);
+    const n = m && isin ? m.navFor(isin) : null;
+    const metal = tk ? tk.metal : m && m.metalOfText ? m.metalOfText(String(said || "") + " " + (n ? n.name : "")) : "";
+    return metal && m && m.metalCategoryName ? m.metalCategoryName(metal) : "Equity";
+  }
+  const fundGroup = (cat) => (cat === "Equity" ? "Mutual funds & stocks" : cat);
   const utxt = (u) => (+Number(u).toFixed(3)).toLocaleString("en-IN") + " units";
   // The price per unit you bought at: "at NAV 98.5", "unit price 98.5", "@ 98.5", "98.5 per unit"
   const NAV_SAID = /\b(?:at\s+)?(?:a\s+)?(?:nav|unit price|price per unit)\s*(?:of|is|was|=|:)?\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)|@\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)|(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:per unit|a unit|each)\b/;
@@ -278,7 +302,7 @@
 
   // Returns a plan: a check card (every part changeable), an answer, a question, or a short message.
   function understand(raw) {
-    const t = normalize(raw);
+    const t = withTicker(normalize(raw));
     const ctx = { t, raw: String(raw || "").trim(), amt: moneyIn(t), when: dayOffset(t) };
     const p = understandCtx(ctx);
     p.ctx = ctx;
@@ -288,21 +312,23 @@
     const { t, amt } = ctx;
     const when = dateFromOffset(ctx.when);
     if (QUESTION.test(t)) return answer(t, amt);
+    // A fund named by its ISIN (or GOLDBEES / SILVERBEES) is counted in units, even a gold or silver one
+    const fundSaid = ISIN_IN.test(t);
 
     // Gold rate: "gold rate is 12,500 per gram", "use online gold rate"
-    if (GOLD() && /\bgold\b/.test(t) && /\b(rate|price)\b/.test(t)) {
+    if (GOLD() && !fundSaid && /\bgold\b/.test(t) && /\b(rate|price)\b/.test(t)) {
       if (/\b(live|online|internet|market|today's price)\b/.test(t) && /\b(use|switch|go back)\b/.test(t)) return liveGoldPlan();
       if (amt) return goldRatePlan(t, amt);
       return answer(t, null);
     }
     // Gold by weight: "my gold jewellery is 55 grams", "bought 10 g gold for 75,000"
     const goldWords = /\b(gold|sgb|sovereign|jewell?ery|ornaments?|necklace|chains?|bangles?|rings?|earrings?)\b/;
-    if (GOLD()) {
+    if (GOLD() && !fundSaid) {
       const w = GOLD().gramsIn(t, /\b(sgb|sovereign|bonds?)\b/.test(t));
       if (w.count && w.grams > 0 && (goldWords.test(t) || goldHoldings().some((h) => nameHit(h.entity, t)))) return goldWeightPlan(t, w.grams, amt, when);
     }
     // Gold with no grams: ask for them (gold is counted by weight)
-    if (GOLD() && goldWords.test(t) && !/\b(rate|price)\b/.test(t) && !/\bloans?\b/.test(t) && !PLAN.test(t)) {
+    if (GOLD() && !fundSaid && goldWords.test(t) && !/\b(rate|price)\b/.test(t) && !/\bloans?\b/.test(t) && !PLAN.test(t)) {
       const bond = /\b(sgb|sovereign|bonds?)\b/.test(t);
       const adding = /\b(bought|buy|added|add|got|purchased|gifted|received|invested|put)\b/.test(t) || (!amt && !SETV.test(t));
       const rateLine = goldRateLine();
@@ -323,7 +349,7 @@
     if (EARN.test(t) && /\brefund\b/.test(t) && amt) return refundPlan(t, ctx.raw, amt, when);
     // Mutual fund units: "bought 50 units of HDFC Mid Cap for 5,000", "HDFC Mid Cap is 3,000 units"
     const us = t.match(UNITS_SAID);
-    if (MK() && us && !/\b(gold|sgb|sovereign|silver)\b/.test(t)) {
+    if (MK() && us && (fundSaid || !/\b(gold|sgb|sovereign|silver)\b/.test(t))) {
       const plan = fundUnitsPlan(ctx, parseFloat(us[1].replace(/,/g, "")), amt, when);
       if (plan) return plan;
     }
@@ -460,7 +486,13 @@
     if (d.target && d.target.startsWith("new:") && !/^new:Savings/.test(d.target)) {
       d.owner = ownerIn(t);
       const isin = t.match(ISIN_IN);
-      if (isin && /^new:Equity/.test(d.target)) d.isin = isin[1].toUpperCase();
+      if (isin && /^new:Equity/.test(d.target)) {
+        d.isin = isin[1].toUpperCase();
+        const tk = tickerByIsin(d.isin);
+        if (tk && !d.nameTouched && (!d.name || tk.re.test(d.name.toLowerCase()) || tk.key === d.name.toLowerCase().replace(/\s+/g, ""))) d.name = tk.name;
+        const cat = fundCategory(d.isin, d.name);
+        d.fundCat = cat === "Equity" ? "" : cat;
+      }
       if (d.owner && d.name && !d.nameTouched) d.name = withOwnerPrefix(d.name, d.owner);
     }
     return d;
@@ -590,23 +622,25 @@
   function newFundUnitsPlan(ctx, units, amt, isin, when) {
     const t = ctx.t, m = MK();
     const said = phraseAfter(t.replace(ISIN_IN, " ").replace(/\s+/g, " "), "units? of|units? in|mutual funds?|funds?|of|in");
-    const owner = ownerIn(t);
-    const name = uniqueName(withOwnerPrefix(said && !/^(of|for|from)$/i.test(said) ? said : "Mutual fund", owner), lowerSet(investments().map((h) => h.entity)));
+    const owner = ownerIn(t), tk = tickerByIsin(isin);
+    const base = tk && (!said || tk.re.test(said.toLowerCase())) ? tk.name : said && !/^(of|for|from)$/i.test(said) ? said : "Mutual fund";
+    const name = uniqueName(withOwnerPrefix(base, owner), lowerSet(investments().map((h) => h.entity)));
+    const cat = fundCategory(isin, said);
     const n = m.navFor(isin), mine = navIn(t);
     const paid = amt || (mine ? Math.round(units * mine) : 0);
     const value = n ? Math.round(units * n.nav) : mine ? Math.round(units * mine) : (paid || 0);
-    const rows = [["New", name + " · Mutual funds & stocks"], ["Units", utxt(units)], ["ISIN", isin]];
+    const rows = [["New", name + " · " + fundGroup(cat)], ["Units", utxt(units)], ["ISIN", isin]];
     if (owner) rows.push(["Account", owner]);
     rows.push(["Worth", n ? money(value) + " at NAV " + navTxt(n.nav) : (value ? money(value) + " until I get its price" : "Updates when I get its price")]);
     if (paid) rows.push(["You paid", money(paid) + (!amt && mine ? " (" + utxt(units) + " × " + navTxt(mine) + ")" : "")]);
     rows.push(["When", whenLabel(when)]);
     const plan = confirmPlan({
-      look: "invest", label: "New mutual fund", big: utxt(units), rows,
-      note: said ? "" : "Tip: say its name too, like “bought " + (+units) + " units of " + isin + " Axis Bluechip”. You can rename it on the Investments tab.",
+      look: "invest", label: cat === "Equity" ? "New mutual fund" : "New " + cat.toLowerCase() + " fund", big: utxt(units), rows,
+      note: said || tk ? "" : "Tip: say its name too, like “bought " + (+units) + " units of " + isin + " Axis Bluechip”. You can rename it on the Investments tab.",
       title: "Added " + name, amount: paid || value, money: paid ? moneyQ(t, paid, -1) : null
     });
     plan.apply = () => {
-      investments().push({ id: nextId(investments()), entity: name, term: "Long Term", category: "Equity", expiry: "",
+      investments().push({ id: nextId(investments()), entity: name, term: "Long Term", category: cat, expiry: "",
         invested_lakh: paid ? rsToLakh(paid) : "", current_value_lakh: rsToLakh(value), annual_contribution_lakh: "", realized_profit_lakh: 0,
         owner, client_id: "", policy_number: "", due_date: "", notes: (+Number(units).toFixed(3)) + " units " + isin + " · Added in Simple mode" });
       moveSavings(pickedSv(plan), -(paid || 0));
@@ -772,7 +806,7 @@
       const addUnits = fp && fp.units && buyNav && d.type === "add" ? Math.round(amt / buyNav.nav * 1000) / 1000 : 0;
       const after = addUnits ? Math.round((fp.units + addUnits) * (fnav || buyNav).nav) : d.type === "add" ? before + amt : amt;
       if (isNew || isNewProp) {
-        if (name) p.rows.push(["New", name + " · " + (isNewProp ? "House & land" : (GROUP_NAMES[newCat] || newCat))]);
+        if (name) p.rows.push(["New", name + " · " + (isNewProp ? "House & land" : d.fundCat && d.isin ? d.fundCat : (GROUP_NAMES[newCat] || newCat))]);
         if (isNew && d.owner) p.rows.push(["Account", d.owner]);
         if (isNew && d.isin) p.rows.push(["ISIN", d.isin]);
       }
@@ -807,7 +841,7 @@
         } else if (isNew) {
           const savings = /^Savings$/i.test(newCat);
           const id = nextId(investments());
-          investments().push({ id, entity: nm, term: savings ? "Short Term" : "Long Term", category: newCat,
+          investments().push({ id, entity: nm, term: savings ? "Short Term" : "Long Term", category: d.fundCat && d.isin ? d.fundCat : newCat,
             expiry: "", invested_lakh: savings ? "" : rsToLakh(amt), current_value_lakh: rsToLakh(amt), annual_contribution_lakh: "",
             realized_profit_lakh: 0, owner: savings ? "" : (d.owner || ""), client_id: "", policy_number: "", due_date: "",
             notes: (d.isin ? (d.nav > 0 ? (+(amt / d.nav).toFixed(3)) + " units " : "") + d.isin + " · " : "") + "Added in Simple mode" + (fromOutside ? " · from " + via : "") });
